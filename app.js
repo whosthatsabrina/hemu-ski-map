@@ -63,7 +63,7 @@ const stats=data=>'<div class="data">'+data.map(([label,v,unit])=>`<div><small>$
 function paintWeather(){
  if(!weather)return;
  let f=hour(),d=forecastDays().findIndex(d=>d.date===f.time.slice(0,10)),n=weather[0].hourly.time.length,now=f.time.startsWith(beijing());
- M.weather({...f,speed:f.speed??0,dir:f.dir??0,snow:f.snow??0,cloud:f.cloud??30})
+ M.weather({...f,speed:numeric(f.dir)?f.speed??0:0,dir:f.dir??0,snow:f.snow??0,cloud:f.cloud??30})
  $('#weather').innerHTML=`<div class="between"><select id="zone" aria-label="天气海拔">${zones.map((s,i)=>`<option ${level==i?'selected':''} value="${i}">${s} · ${heights[i].toLocaleString('en-US')} m</option>`).join('')}</select><span class="status ${live?'':'stale'}">${live?(now?'当前预报':'逐时预报'):'预报快照'}</span></div>
  <button class="now flex" data-wind="${windName(f.dir)} ${display(f.speed,1)} m/s" data-panel="forecast">${wx(f.code,58,f.hour)}<span id="temp">${display(f.temp)}°C</span><div><b>${wxNames(f.code)}</b><br><small>体感 ${display(f.feel)}°C</small></div></button>
  ${stats([[windName(f.dir),display(f.speed,1),'m/s'],['阵风',display(f.gust,1),'m/s'],['积雪深度',f.depth,'cm']])}`

@@ -21,4 +21,3 @@ export function forecastHour(weather,i,level){
  const round=(key,m=1)=>numeric(v[key][i])?Math.round(v[key][i]*m):null
  return {time:v.time[i],temp:round('temperature_2m'),feel:round('apparent_temperature'),code:v.weather_code[i],speed:v.wind_speed_10m[i],dir:v.wind_direction_10m[i],gust:v.wind_gusts_10m[i],snow:v.snowfall[i],depth:round('snow_depth',100),vis:v.visibility[i],cloud:v.cloud_cover[i],hour:Number(v.time[i].slice(11,13))}
 }
-
