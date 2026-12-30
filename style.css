@@ -53,3 +53,23 @@ footer{position:absolute;display:flex;left:var(--gap);right:var(--gap);bottom:10
 @media(max-width:600px){nav button{font-size:12px;padding:0 2px}#probe{top:118px}#relief{bottom:28px}.wide-map #drawer{max-height:53dvh}.wide-map .pin.summit{font-size:11px}.wide-map #topRight{margin-left:auto}.wide-map #full{display:flex}.wide-map .pin.peak{max-width:135px}}
 @media(max-width:355px){nav button{font-size:10px}}
 body.flying :is(#relief,#probe){display:none}
+
+/* Terrain screening and emergency access */
+#emergency{background:#b92137;color:white;font-weight:750}
+.healthMark{color:#bc2941;font-size:21px;line-height:1}
+.pin.medical{border:1px solid #d85568;color:#9c1d32;font-size:12px}
+.pin.medical small{font-size:10px}
+#hazard{position:absolute;top:calc(var(--gap) + 119px);left:var(--gap);padding:8px 12px;font-size:12px;color:#9b3f15;z-index:3}
+#hazard.active{background:#fff2dd;color:#873d13;border:1px solid #e4a15f}
+#hazardKey{position:absolute;top:calc(var(--gap) + 165px);left:var(--gap);padding:10px 12px;display:grid;gap:5px;font-size:11px;max-width:278px;pointer-events:auto}
+#hazardKey b{font-size:12px}#hazardKey span{display:flex;gap:5px;align-items:center}#hazardKey i{display:inline-block;width:11px;height:11px;background:#ff912b;border-radius:2px}#hazardKey i:nth-of-type(2){background:#ef3d3d}#hazardKey i:nth-of-type(3){background:#872b7a}#hazardKey small{font-size:10px}#hazardKey button{font-size:11px;color:#a64517;justify-self:start;padding:0}
+body.open #hazardKey{display:none}.wide-map #hazard{top:calc(var(--gap) + 76px)}.wide-map #hazardKey{top:calc(var(--gap) + 124px)}
+.call{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;background:#eef4fc;padding:12px 14px;border-radius:12px;color:#173954;text-decoration:none;margin:10px 0;font-size:14px}
+.call strong{font-size:23px;font-variant-numeric:tabular-nums}.call small{width:100%;color:inherit;font-size:11px}
+.emergencyCall{background:#b61e35;color:white}.warningText{color:#a43c16!important}
+#probe small{white-space:normal;max-width:135px}.trailSource small{line-height:1.7}
+@media(min-width:821px){body.open #hazard{left:405px}}
+@media(max-width:1100px) and (min-width:821px){#wind{font-size:0!important;gap:0!important}#topRight button:not(#full){padding:0 9px}nav button{font-size:12px;padding:0 7px}}
+@media(max-width:820px){#hazard,.wide-map #hazard{top:174px}#hazardKey,.wide-map #hazardKey{top:220px;max-width:251px}#probe{top:135px;font-size:11px;max-width:97vw;white-space:normal}#topRight #full{display:none}#topRight #layers{display:none}}
+@media(max-width:600px){#hazard,.wide-map #hazard{top:156px;padding:7px 9px}#hazardKey,.wide-map #hazardKey{top:197px;max-width:242px;padding:8px}#hazardKey small{max-width:225px}#topRight #wind{display:none}#brand div{font-size:14px}.wide-map #topRight #full{display:none}#topRight #emergency{display:flex!important}body.open #hazard{display:none}#probe{top:116px;align-items:flex-start;gap:4px}#probe small{max-width:100px;font-size:10px}.pin.medical{max-width:190px}#drawer .head{font-size:17px}}
+body.flying :is(#hazard,#hazardKey){display:none}

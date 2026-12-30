@@ -12,9 +12,9 @@
 <svg width="47" height="40" viewBox="0 0 48 40" fill="none"><path fill="#1466f5" d="M0 33 17 6l6 10-5 8-2-4-8 13zm14 0L31 4l17 29H38L31 20l-3 5 5 8Z"/></svg>
 <div>禾木 · 吉克普林<small>HEMU &nbsp; / &nbsp; ALTAY</small></div><i data-i="down"></i></button>
 <nav class="surface"><button data-panel="map" class="active"><i data-i="mount"></i>雪场地图</button><button id="summits" data-panel="valley"><i data-i="mount"></i>登山滑雪</button><button data-panel="runs"><i data-i="route"></i>雪道索引</button><button data-panel="forecast"><i data-i="cloud"></i>天气预报</button><button data-panel="social"><i data-i="chat"></i>雪友动态</button></nav>
-<div id="topRight"><button id="wind" class="surface active" aria-pressed="true"><i data-i="wind"></i>风场</button><button id="layers" class="surface" data-panel="layers" title="图层设置"><i data-i="layers"></i><b>图层</b></button><button id="full" class="surface" aria-label="全屏" title="全屏"><i data-i="full"></i></button></div>
+<div id="topRight"><button id="emergency" class="surface" data-panel="emergency" aria-label="急救电话与医疗点">急救</button><button id="wind" class="surface active" aria-pressed="true"><i data-i="wind"></i>风场</button><button id="layers" class="surface" data-panel="layers" title="图层设置"><i data-i="layers"></i><b>图层</b></button><button id="full" class="surface" aria-label="全屏" title="全屏"><i data-i="full"></i></button></div>
 </header>
-<div id="legend" class="surface"></div>
+<div id="legend" class="surface"></div><button id="hazard" class="surface" aria-pressed="true">⚠ 雪崩地形</button><div id="hazardKey" class="surface"><b>潜在起滑坡面 ≥30°</b><span><i></i>30–35° <i></i>35–45° <i></i>≥45°</span><small>未覆盖冲出区 · 无着色也可能有风险</small><button data-panel="hazard">方法与局限 ↗</button></div>
 <div id="relief" class="surface" hidden></div><div id="probe" class="surface" hidden></div><div id="controls">
 <button id="compass" title="正北朝上" class="surface"><div><b>N</b><svg width="24" height="33" viewBox="0 0 24 34"><path fill="#fc4e46" d="M12 0 20 19 12 16 4 19Z"/><path fill="#19334c" d="M12 34 20 19 12 16 4 19Z"/></svg></div></button>
 <div class="surface"><button id="tilt" title="切换俯视图">2D</button><button id="home" title="恢复全景"><i data-i="center"></i></button></div>

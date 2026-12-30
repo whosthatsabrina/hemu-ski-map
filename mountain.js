@@ -8,7 +8,10 @@ export let runs=[],selected=null;
 grades.tour=['登山滑雪','#008582'];grades.gpx=['本地轨迹','#064af2'];
 // Hemu valley, 48 km square. Scene coordinates are shared with the ski map.
 const VX=(87.4303716-87.555)*73700,VZ=(48.606-48.5692063)*111200
-export let wide=false,peaks=[],gpx=[],slope=false,contour=true,peak=null
+export let wide=false,peaks=[],gpx=[],slope=false,contour=true,peak=null,pois=[],avalanche=true
+let focusedPOI=null
+export function setAvalanche(v=!avalanche){avalanche=v;dirty=true}
+export function focusPOI(p){focusedPOI=p;clear();go({...loc(p.x-(W>760?650:0),p.z,55,0,p.kind==='village'?4500:2300),y:ground(p.x,p.z).y-(W>760?0:350)})}
 let grid,regional,regionalLoading
 export const isTour=r=>r.id===1597702405
 export const backcountry=r=>isTour(r)||r.grade==='freeride'||/^F[区1]/.test(r.name)
@@ -32,11 +35,11 @@ function regionMesh(tex){
  const slopeTex=new T.DataTexture(grade,1601,1601,T.RedFormat)
  slopeTex.minFilter=slopeTex.magFilter=T.LinearFilter;slopeTex.needsUpdate=true;slopeTex.flipY=true
  const mat=new T.ShaderMaterial({
-  uniforms:{relief:{value:tex},angles:{value:slopeTex},showSlope:{value:false},lines:{value:true}},
+  uniforms:{relief:{value:tex},angles:{value:slopeTex},showSlope:{value:false},lines:{value:true},hazard:{value:true}},
   vertexShader:`varying vec2 uv0;varying float h;
   void main(){uv0=uv;h=position.y/1.27+1700.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
   fragmentShader:`varying vec2 uv0;varying float h;
-  uniform sampler2D relief;uniform sampler2D angles;uniform bool showSlope;uniform bool lines;
+  uniform sampler2D relief;uniform sampler2D angles;uniform bool showSlope;uniform bool lines;uniform bool hazard;
   void main(){
    vec3 c=texture2D(relief,uv0).rgb;
    float a=texture2D(angles,uv0).r*127.5;
@@ -48,6 +51,11 @@ function regionMesh(tex){
     float gap=abs(fract(h/100.+.5)-.5);
     float width=max(.0025,fwidth(h)*.009);
     c=mix(c,vec3(.15,.29,.42),.46*(1.-smoothstep(0.,width,gap))*(1.-smoothstep(.16,.47,width)));
+   }
+   if(hazard&&a>=30.){
+    vec3 h=a>=45.?vec3(.53,.17,.48):a>=35.?vec3(.94,.24,.24):vec3(1.,.57,.17);
+    float hatch=step(.64,fract((uv0.x+uv0.y)*640.));
+    c=mix(c,h,.25+hatch*.19);
    }
    gl_FragColor=vec4(c,1.);
   }`,side:T.DoubleSide
@@ -84,14 +92,15 @@ export function seePeak(p){
  go({x:p.x+shift*Math.cos(a),z:p.z-shift*Math.sin(a),y:ground(p.x,p.z).y-(W<760?1150:510),yaw:view.yaw,d,tilt:35})
 }
 export function readPoint(x,z){
- if(!inGrid(x,z))return
- let gx=(hill(x+30,z)-hill(x-30,z))/60,gz=(hill(x,z+30)-hill(x,z-30))/60
- return {height:Math.round(hill(x,z)),slope:Math.round(Math.atan(Math.hypot(gx,gz))/rad),aspect:Math.round((Math.atan2(-gx,gz)/rad+360)%360)%360}
+ if(wide?!inGrid(x,z):Math.max(Math.abs(x),Math.abs(z))>8700)return
+ const h=wide?hill:alt
+ let gx=(h(x+30,z)-h(x-30,z))/60,gz=(h(x,z+30)-h(x,z-30))/60
+ return {height:Math.round(h(x,z)),slope:Math.round(Math.atan(Math.hypot(gx,gz))/rad),aspect:Math.round((Math.atan2(-gx,gz)/rad+360)%360)%360}
 }
 function inspect(x,y){
  const ray=new T.Raycaster()
  ray.setFromCamera(new T.Vector2(2*x/W-1,1-2*y/H),cam)
- const p=ray.intersectObject(regional,false)[0]?.point
+ const p=(wide?ray.intersectObject(regional,false):ray.intersectObjects(scene.children.filter(o=>o.isMesh&&o.geometry?.type==='PlaneGeometry'&&o!==regional),false))[0]?.point
  if(!p)return
  let info=readPoint(p.x,p.z)
  if(info){traced=ground(p.x,p.z,8);window.dispatchEvent(new CustomEvent('measure',{detail:info}))}
@@ -123,7 +132,7 @@ export function importTrack(xml){
 export function removeTracks(){gpx=[];clear()}
 function regionalPins(put){
  const sorted=[...peaks].sort((a,b)=>(b===peak)-(a===peak)||Number(!!b.name)-Number(!!a.name)||a.distance-b.distance)
- put(ground(VX,VZ),'village',icon('house',16)+'禾木村','site',110,()=>go(loc(VX,VZ,50,0,6800)),true)
+
  for(let p of sorted){
   let title=p.name||p.code
   put(ground(p.x,p.z),'hill'+p.code,icon('mount',15)+title+'<small>'+p.ele+' m</small>',p===peak?'peak focus':p.name?'peak':'summit',p.name?148:119,()=>window.dispatchEvent(new CustomEvent('peak',{detail:p})),p===peak)
@@ -159,16 +168,21 @@ function buildTerrain(data,size,r,name){
  }
  const texture=new T.TextureLoader().load('./assets/'+name+'.jpg',()=>{dirty=true;if(name==='near')resolveSurface()});
  texture.anisotropy=4;
- const mat=new T.ShaderMaterial({uniforms:{surface:{value:texture},dusk:shadow,atmos:sky},
+ const angles=new Uint8Array(data.length),step=2*r/(size-1);
+ for(let j=1;j<size-1;j++)for(let i=1;i<size-1;i++){let k=j*size+i;angles[k]=Math.round(Math.atan(Math.hypot(data[k+1]-data[k-1],data[k+size]-data[k-size])/(2*step))/rad*2)}
+ const angleTex=new T.DataTexture(angles,size,size,T.RedFormat);angleTex.flipY=true;angleTex.minFilter=angleTex.magFilter=T.LinearFilter;angleTex.needsUpdate=true;
+ const mat=new T.ShaderMaterial({uniforms:{surface:{value:texture},angles:{value:angleTex},hazard:{value:avalanche},dusk:shadow,atmos:sky},
  vertexShader:`varying vec2 tex; varying float dist; varying vec3 pos;
  void main(){tex=uv;pos=position; vec4 v=modelViewMatrix*vec4(position,1.);dist=-v.z;gl_Position=projectionMatrix*v;}`,
  fragmentShader:`varying vec2 tex;varying float dist;varying vec3 pos;
- uniform sampler2D surface;uniform float dusk;uniform vec3 atmos;
+ uniform sampler2D surface;uniform sampler2D angles;uniform bool hazard;uniform float dusk;uniform vec3 atmos;
  float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
  void main(){
  vec3 c=texture2D(surface,tex).rgb;
  float grain=hash(floor(pos.xz*1.7))-.5;
  c+=grain*.06;
+ float a=texture2D(angles,tex).r*127.5;
+ if(hazard&&a>=30.){vec3 h=a>=45.?vec3(.53,.17,.48):a>=35.?vec3(.94,.24,.24):vec3(1.,.57,.17);float hatch=step(.64,fract((pos.x+pos.z)/70.));c=mix(c,h,.25+hatch*.19);}
  c=mix(c,c*vec3(.52,.67,.87)+vec3(.024,.023,.05),dusk);
  float haze=1.-exp(-pow(max(0.,dist-cameraPosition.y*.2-3800.)*.000074,1.6));
  gl_FragColor=vec4(mix(c,atmos,haze),1.);}`,side:T.DoubleSide});
@@ -202,7 +216,7 @@ function buildings(data){
  houses=new T.Group();houses.add(a,b);scene.add(houses)
 }
 function prepare(r,i){
- r.name=r.name||grades[r.grade][0]+(r.grade==='freeride'?'线路':'雪道')+' '+(i+1);
+ r.name=r.name||'未命名线段 · OSM '+r.id;
  let pts=[],dist=[0],len=0;
  for(let j=1;j<r.pts.length;j++){
   let [x,z]=r.pts[j-1],[a,b]=r.pts[j],n=Math.ceil(Math.hypot(a-x,b-z)/35);
@@ -229,7 +243,8 @@ function render(){
  cam.position.set(x+d*Math.sin(a)*Math.cos(t),y+d*Math.sin(t),z+d*Math.cos(a)*Math.cos(t));
  if(wide?inGrid(cam.position.x,cam.position.z):Math.abs(cam.position.x)<R&&Math.abs(cam.position.z)<R)cam.position.y=Math.max(cam.position.y,ground(cam.position.x,cam.position.z).y+115);
  cam.lookAt(x,y,z);cam.updateMatrixWorld();
- houses.visible=layers.buildings;if(woods)woods.visible=layers.trees&&!wide;
+ for(let o of scene.children)if(o.material?.uniforms?.hazard)o.material.uniforms.hazard.value=avalanche;
+ houses.visible=layers.buildings&&!wide;if(woods)woods.visible=layers.trees&&!wide;
  if(regional){regional.material.uniforms.showSlope.value=slope;regional.material.uniforms.lines.value=contour}
  let f=forecast;shadow.value=layers.light?clamp((Math.abs(f.hour-14.5)-3.5)*.16,0,.68)+f.cloud*.001:0;
  sky.value.set(.83-shadow.value*.32,.91-shadow.value*.25,.99-shadow.value*.15);
@@ -276,7 +291,7 @@ function drawRoutes(){
 export const places=[
  ['云霄峰',-220,-2649,'peak','mount','2,779 m'],['阿西麦里峰',949,-2961,'peak','mount','2,848 m'],
  ['东区服务中心',214,2110,'site','house'],['西区服务中心',-1150,2480,'site','house'],
- ['禾木村',VX,VZ,'site','house'],['初学区',-1750,1830,'','flag']
+['初学区',-1750,1830,'','flag']
 ];
 function labels(){
  const group=$('#annotations'),items=[],taken=[],mob=W<700;
@@ -287,6 +302,12 @@ function labels(){
   if(wide&&(y>H-113||!mob&&document.body.classList.contains('open')&&x<391+w/2))return;
   if(taken.some(([a,b,c])=>Math.abs(a-x)<(w+c)*.5+9&&Math.abs(y-b)<(cls=='run'?37:48)))return;
   taken.push([x,y,w]);items.push({id,text,x,y,cls,fn})
+ }
+ if(!fly&&layers.names){
+  for(let p of [...pois].sort((a,b)=>(b===focusedPOI)-(a===focusedPOI)||(a.kind==='medical'?-1:1))){
+   if(!wide&&Math.hypot(p.x,p.z)>8000)continue;
+   put(ground(p.x,p.z),'poi'+p.id,(p.kind==='medical'?'<b class="healthMark">＋</b>':icon('house',15))+p.name+(p.approx?'<small>约位</small>':''),p.kind==='medical'?'medical':'site',p.kind==='medical'?178:140,()=>window.dispatchEvent(new CustomEvent('poi',{detail:p})),p===focusedPOI)
+  }
  }
  if(wide&&!fly)regionalPins(put);
  else if(layers.names&&!fly){
@@ -454,7 +475,7 @@ function controls(){
  map.onpointercancel=()=>points.clear();
  map.onpointerup=e=>{
   if(!points.delete(e.pointerId))return;
-  if(!moved&&e.button===0){let hit=pick(e.clientX,e.clientY);if(hit)choose(hit);else if(wide)inspect(e.clientX,e.clientY);else window.dispatchEvent(new Event('dismiss'))}
+  if(!moved&&e.button===0){let hit=pick(e.clientX,e.clientY);if(hit)choose(hit);else if(wide||avalanche)inspect(e.clientX,e.clientY);else window.dispatchEvent(new Event('dismiss'))}
  };
  map.onkeydown=e=>{if(e.key=='+'||e.key=='=')zoom(.8);if(e.key=='-')zoom(1.25);if(e.key.startsWith('Arrow')){view.yaw+=e.key=='ArrowLeft'?-8:e.key=='ArrowRight'?8:0;view.tilt=clamp(view.tilt+(e.key=='ArrowUp'?4:e.key=='ArrowDown'?-4:0),9,84);dirty=true}}
 }
@@ -501,6 +522,7 @@ export async function init(ico,onChoose){
  const fetchData=async n=>{let res=await fetch('./assets/'+n);return n.endsWith('bin')?new Uint16Array(await res.arrayBuffer()):res.json()};
  let data,blocks;[near,far,data,blocks]=await Promise.all(['near.bin','far.bin','routes.json','buildings.json'].map(fetchData));
  runs=data.map(r=>isTour(r)?{...r,grade:'tour'}:r).map(prepare)
+ pois=(await fetchData('pois.json')).map(p=>({...p,x:(p.lon-87.555)*73700,z:(48.606-p.lat)*111200}))
  peaks=(await fetchData('peaks.json')).map((p,i)=>({...p,code:'P'+String(i+1).padStart(2,'0'),x:VX+p.east,z:VZ+p.south,distance:Math.hypot(p.east,p.south),bearing:Math.round((Math.atan2(p.east,-p.south)/rad+360)%360)%360}))
  resize();buildTerrain(far,513,34000,'far');buildTerrain(near,N,R,'near');buildings(blocks);
  let img=new Image();img.onload=()=>{forest(img);dirty=true};img.src='./assets/trees.png';

@@ -106,7 +106,7 @@ function peakRow(p){
 }
 function valleyPanel(next='peaks',move=true){
  tab=next;M.clear();$('#probe').hidden=true
- show('valley','禾木周边',`<div class="chips">${[['peaks','山峰 36'],['lines','滑雪线路'],['upload','导入 GPX']].map(([k,v])=>`<button class="${tab==k?'active':''}" data-tab="${k}">${v}</button>`).join('')}</div>${caution}<div id="guide"></div>`)
+ show('valley','禾木周边',`<div class="chips">${[['peaks','山峰 36'],['lines','滑雪线路'],['places','村落与医疗'],['upload','导入 GPX']].map(([k,v])=>`<button class="${tab==k?'active':''}" data-tab="${k}">${v}</button>`).join('')}</div>${caution}<div id="guide"></div>`)
  $$('[data-tab]').forEach(b=>b.onclick=()=>valleyPanel(b.dataset.tab))
  const area=$('#guide')
  if(tab==='peaks'){
@@ -117,7 +117,9 @@ function valleyPanel(next='peaks',move=true){
  }else if(tab==='lines'){
   if(move)M.regionRoutes()
   const lines=M.runs.filter(M.backcountry)
-  area.innerHTML='<h3>登山滑雪 · OSM 标注 1 段</h3><p>后山回村线为下行方向的回村轨迹，未核实上山路径。以下轨迹没有开放证明。</p>'+lines.filter(M.isTour).map(row).join('')+'<h3>野雪下滑 · 25 段</h3>'+lines.filter(r=>r.grade==='freeride').map(row).join('')+'<h3>其他专家级下滑线</h3>'+lines.filter(r=>r.grade==='expert').map(row).join('')
+  area.innerHTML='<h3>登山滑雪 · OSM 标注 1 段</h3><p>后山回村线为下行方向的回村轨迹，未核实上山路径。以下轨迹没有开放证明。</p>'+lines.filter(M.isTour).map(row).join('')+'<h3>野雪下滑 · 25 段</h3>'+lines.filter(r=>r.grade==='freeride').map(row).join('')+'<h3>其他专家级下滑线</h3>'+lines.filter(r=>r.grade==='expert').map(row).join('')+sourceDirectory()
+ }else if(tab==='places'){
+  area.innerHTML='<p>新老村分开标记。医疗点优先展示，每个约位附有地址依据与核实状态。</p>'+poiRows(M.pois);bindPOIs()
  }else{
   area.innerHTML=`<h3>查看本地轨迹</h3><p>选择当地向导提供的 GPX。轨迹只在当前浏览器内存中解析，刷新后清除。分段保留，海拔统一按地形估算。</p><label class="fileBtn">选择 GPX 文件<input type="file" accept=".gpx,application/gpx+xml" id="upload"></label><p id="importError" role="status"></p>${M.gpx.map(row).join('')}${M.gpx.length?'<button id="forget" class="wide">移除轨迹</button>':''}`
   $('#upload').onchange=async e=>{
@@ -146,8 +148,8 @@ function peakInfo(p){
 addEventListener('peak',e=>peakInfo(e.detail))
 addEventListener('measure',e=>{
  let a=e.detail;let p=$('#probe')
- if(innerWidth<760)closeRegionPanel()
- p.hidden=false;p.innerHTML=`<b>≈ ${a.height} m</b> · 坡度 ${a.slope}° · ${a.slope<2?'近水平':bearingName(a.aspect)+'坡 '+a.aspect+'°'}<button aria-label="清除采样">${icon('close',16)}</button>`
+ if(innerWidth<760&&M.wide)closeRegionPanel()
+ p.hidden=false;p.innerHTML=`<b>≈ ${a.height} m</b> · 坡度 ${a.slope}° · ${a.slope<2?'近水平':bearingName(a.aspect)+'坡 '+a.aspect+'°'} ${M.avalanche?'<small> · '+(a.slope>=30?'潜在起滑坡面':'仍可能处于冲出区')+'</small>':''}<button aria-label="清除采样">${icon('close',16)}</button>`
  p.lastChild.onclick=()=>{p.hidden=true;M.sample(null)}
 })
 
@@ -164,13 +166,13 @@ function dismiss(){
  drawer.hidden=true;document.body.classList.remove('open');panel='';M.clear();activeNav();legend()
 }
 const length=r=>(r.len/1000).toFixed(2)+' km'
-const row=r=>`<button class="row" data-run="${r.id}">${M.dot(r.grade)}<span>${r.name}<small>${M.grades[r.grade][0]} · ${length(r)} · 落差 ${r.drop} m</small></span>${fav.includes(r.id)?icon('bookmark',15):''}${icon('right',16)}</button>`
+const row=r=>`<button class="row" data-run="${r.id}">${M.dot(r.grade)}<span>${r.name}<small>${r.chartRef?'历史图 '+r.chartRef:r.ref?'OSM '+r.ref:r.lift?'索道':'名称/编号待核'} · ${M.grades[r.grade][0]} · ${length(r)} · 落差 ${r.drop} m</small></span>${fav.includes(r.id)?icon('bookmark',15):''}${icon('right',16)}</button>`
 function runPanel(){
- show('runs','雪道与索道',`<input class="search" placeholder="搜索雪道、索道名称" aria-label="搜索雪道"><div class="chips"></div><div id="count" class="muted"></div><div id="results"></div>`)
+ show('runs','雪道与索道',`<input class="search" placeholder="搜索雪道名或编号，如 E1、N12" aria-label="搜索雪道"><div class="chips"></div><div id="count" class="muted"></div><div id="results"></div>`)
  let filter='all'
  function update(){
-  let q=$('.search').value.trim(),arr=M.runs.filter(r=>r.name.includes(q)&&(filter=='all'?!M.backcountry(r):filter=='saved'?fav.includes(r.id):r.grade==filter))
-  $('.chips').innerHTML=[['all',['场内']],...Object.entries(M.grades).filter(([g])=>g!=='gpx'),['saved',['收藏']]].map(([g,[s]])=>`<button data-g="${g}" class="${g==filter?'active':''}">${s}</button>`).join('')
+  let q=$('.search').value.trim().toLowerCase(),arr=M.runs.filter(r=>[r.name,r.ref,r.chartRef,r.osmName].some(v=>String(v||'').toLowerCase().includes(q))&&(filter=='all'?!M.backcountry(r):filter=='saved'?fav.includes(r.id):r.grade==filter))
+  $('.chips').innerHTML=[['all',['常规索引']],...Object.entries(M.grades).filter(([g])=>g!=='gpx'),['saved',['收藏']]].map(([g,[s]])=>`<button data-g="${g}" class="${g==filter?'active':''}">${s}</button>`).join('')
   $('#count').textContent=(filter=='freeride'?'非巡护区域，有雪崩等风险，请勿据此滑行。':'')+arr.length+' 个地图线段 · 开放情况请以现场为准'
   $('#results').innerHTML=arr.map(row).join('')||'<p>没有匹配的线路</p>'
   $$('[data-g]').forEach(b=>b.onclick=()=>{filter=b.dataset.g;update()})
@@ -192,6 +194,7 @@ function detail(r){
  <div class="between"><div class="flex">${M.dot(r.grade)} ${M.grades[r.grade][0]}${r.lift?({gondola:' · 吊厢',chair_lift:' · 吊椅',platter:' · 拖牵',magic_carpet:' · 魔毯'})[r.lift]||'':''}</div><button class="chip" id="save" ${r.local?"hidden":""}>${icon('bookmark',16)}${saved?'已收藏':'收藏'}</button></div>
  ${stats([['线段全长',(r.len/1000).toFixed(2),'km'],['垂直落差',r.drop,'m'],['平均坡角',Math.round(Math.asin(Math.min(1,r.drop/r.len))*180/Math.PI),'°']])}
  ${M.wide?caution+stats([['累计爬升',gain(r,1),'m'],['累计下降',gain(r,-1),'m']])+'<small>按约 30 m 采样估算，含高程噪声。</small>':''}
+ ${trailSource(r)}
  <h3 class="between">海拔剖面<span class="readout">沿曲线查看高程</span></h3><div class="muted">${b} m</div>
  <svg id="profile" class="chart" viewBox="0 0 320 96"><path d="M0 8h320M0 49h320M0 92h320" stroke="#c4d4e6" stroke-dasharray="4 4"/><polygon fill="${M.grades[r.grade][1]}1F" points="0,96 ${pts} 320,96"/><polyline points="${pts}" stroke="${M.grades[r.grade][1]}" stroke-width="2.5" fill="none"/><circle id="sample" r="4" fill="#145cfa" stroke="white" stroke-width="2" visibility="hidden"/></svg>
  <div class="between muted"><span>${a} m</span><span>${length(r)}</span></div>
@@ -239,19 +242,22 @@ function socialPanel(){
   show('social','雪友动态','<p>点击前往公开原帖。内容由各平台提供。</p>'+community.map(p=>'<a class="row sourceLink" target="_blank" rel="noopener noreferrer" href="'+p.url+'"><span>'+safe(p.name)+'</span>'+icon('arrow',15)+'</a>').join(''))
 }
 function placePanel(){
- show('place','禾木 · 吉克普林',`<p>新疆 · 阿勒泰地区 · 布尔津县</p><button class="row" id="overview">${icon('mount')} 雪场全景</button>${M.places.map(([s,x,z,c,i,a],j)=>`<button class="row" data-place="${j}">${icon(i)}<span>${s}</span><small>${a||''}</small>${icon('right',15)}</button>`).join('')}<button class="wide link" data-panel="info">地图使用说明与数据来源</button>`)
- $('#overview').onclick=()=>{dismiss();M.home()};$$('[data-place]').forEach(b=>b.onclick=()=>{dismiss();M.focusPlace(+b.dataset.place)})
+ show('place','禾木 · 吉克普林',`<p>新疆 · 阿勒泰地区 · 布尔津县</p><button class="row" data-panel="emergency">＋ 急救电话与医疗点</button>${poiRows(M.pois)}<button class="row" id="overview">${icon('mount')} 雪场全景</button>${M.places.map(([s,x,z,c,i,a],j)=>`<button class="row" data-place="${j}">${icon(i)}<span>${s}</span><small>${a||''}</small>${icon('right',15)}</button>`).join('')}<button class="wide link" data-panel="info">地图使用说明与数据来源</button>`)
+ bindPOIs();$('#overview').onclick=()=>{dismiss();M.home()};$$('[data-place]').forEach(b=>b.onclick=()=>{dismiss();M.focusPlace(+b.dataset.place)})
 }
 function infoPanel(){
  show('info','地图说明',`<h3>探索雪场</h3><p>拖动旋转和调节俯仰，右键或 Shift 拖动平移，滚轮缩放。触屏双指平移与缩放。点击线路查看剖面与飞行，点击图例筛选难度。指南针朝北，定位按钮恢复全景。</p><h3>数据与限制</h3>
  <p>雪道、索道、道路及建筑轮廓来自 <a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap 贡献者（ODbL）</a>，2026-12-30 提取。建筑体量和服务区位置为近似值。雪道按地图线段计数，难度依照原始标记。没有实时开闭数据，请以现场为准。</p>
  <p>高程源自 <a target="_blank" href="https://registry.opendata.aws/copernicus-dem/">Copernicus DEM GLO-30</a>，包含经处理的 Copernicus 数据。三维高度放大 1.27 倍。植被参考 © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021)，<a target="_blank" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>。雪面与树木为渲染效果。</p>
  <p><a target="_blank" href="https://open-meteo.com/">Open-Meteo</a> 提供天气预报（CC BY 4.0）。风线朝下风方向移动。地图中移动的吊厢是方向动画，不代表索道正在运营。局地气流和光照为视觉模拟，无法用于判断安全性。</p>
- <p>雪友动态只链接至第三方页面，非雪场公告。本站为独立地形浏览工具，不能用于滑行导航。</p>`)
+ <p>雪道名称同时显示OSM编号与2022–2023历史导览图编号，存在差异时单独标记。没有取得当前雪季完整官方名录。</p><p>雪崩图层仅按30m高程的坡度筛查潜在起滑坡面。当前危险等级、雪层稳定性、完整冲出区均未知。医疗点多为约位，电话资料未实际拨测。</p>
+ <p>雪友动态只保留公开原帖链接，非雪场公告。本站为独立地形浏览工具，不能用于滑行导航。</p>`)
 }
 document.addEventListener('click',e=>{
  let b=e.target.closest('button');if(!b)return;let {panel:k,run,grade,hour:h}=b.dataset;
  if(k){M.sample(null);M.endFlight()
+  if(k==='emergency'){M.clear();emergencyPanel();return}
+  if(k==='hazard'){M.clear();hazardPanel();return}
   if(k==='valley'){if(M.wide)valleyPanel(tab,false);else enterRegion();return}
   if(M.wide&&k==='map'&&b.closest('#drawer')){closeRegionPanel();return}
   exitRegion()
@@ -266,8 +272,79 @@ $('#wind').onclick=()=>{M.layers.wind=!M.layers.wind;windButton();if(panel=='lay
 $('#home').onclick=()=>{if(M.wide){closeRegionPanel();M.valleyHome()}else{dismiss();M.home()}}
 $('#full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{toast('当前窗口不支持全屏')}}
 addEventListener('dismiss',dismiss);addEventListener('keydown',e=>{if(e.key=='Escape'){if(!$('#flight').hidden)M.endFlight();else if(M.wide&&!drawer.hidden)closeRegionPanel();else dismiss()}})
-addEventListener('place',e=>{dismiss();toast(e.detail)})
+addEventListener('place',e=>toast(e.detail))
 addEventListener('resize',()=>paintWeather())
+const trailMap='https://66ski.com/img/trailmap/hemu.jpg'
+function trailSource(r){
+ if(r.local)return ''
+ let status={historical:'名称见 2022–2023 导览图',osm:'仅 OSM 名称，现场待核',unnamed:'名称尚未核实',review:'名称拼写待核'}[r.nameStatus]||'OSM 索道标注'
+ return '<div class="box trailSource"><b>'+status+'</b><p>OSM 编号 '+(r.ref||'未标注')+(r.chartRef?' · 历史图编号 '+r.chartRef:'')+'</p>'+(r.conflict?'<p class="warningText">来源存在差异。原始记录 '+r.osmName+' / '+r.ref+'，历史图对应 '+r.name+' / '+r.chartRef+'。保留差异供现场核对。</p>':'')+(r.note?'<p class="warningText">'+safe(r.note)+'</p>':'')+(r.grooming==='backcountry'?'<p class="warningText">OSM 标记为非压雪 / backcountry，需另行核实是否属于受管理区域。</p>':'')+'<small>提取日期 2026-12-30。历史图仅用于名称比对，当前雪季、走向和开放状态均待现场核实。</small><p><a target="_blank" rel="noopener" href="'+trailMap+'">查看历史导览原图 ↗</a></p></div>'
+}
+function hazardPanel(){
+ show('hazard','雪崩地形筛查',`<div class="caution"><b>无着色区域也可能遭受雪崩。</b><br>此图没有覆盖完整的雪崩路径、堆积区或冲出区，不能用于选择安全线路。</div>
+ <button id="toggleHazard" class="wide primary">${M.avalanche?'关闭':'开启'} Three.js 地形着色</button>
+ <h3>潜在起滑坡面</h3><p>根据 Copernicus GLO-30 高程相邻采样估算坡度，并由 Three.js shader 贴合三维地形绘制。橙色为30–35°，红色为35–45°，紫色为45°以上。颜色仅对应坡度，不表示风险等级。</p>
+ <p>板状雪崩常从30°以上坡面启动，并能冲入更缓的地形。网格约30m，局部陡坎、小沟和地形陷阱可能遗漏。未计算降雪、弱层、风积雪、气温或人为触发。</p>
+ <a class="sourceLink row" target="_blank" rel="noopener" href="https://m.thepaper.cn/newsDetail_forward_30382131">富蕴旅游·2025-03-11野雪与雪崩防范提示 ↗</a><h3>历史图上的雪崩风险区</h3><p>2022–2023导览图在多处标示“雪崩风险区”。这张透视图缺少可用于准确配准的坐标，目前提供原图核对，尚未将其边界转绘为精确地理围栏。当前管控以雪场公告及现场封闭标识为准。</p>
+ <a class="sourceLink row" target="_blank" rel="noopener" href="${trailMap}">2022–2023导览原图 ↗</a>
+ <a class="sourceLink row" target="_blank" rel="noopener" href="https://avalanche.org/avalanche-encyclopedia/terrain/slope-angle/">Avalanche.org · Slope Angle ↗</a>
+ <a class="sourceLink row" target="_blank" rel="noopener" href="https://www.slf.ch/en/avalanches/avalanche-science-and-prevention/avalanche-types/">SLF · Avalanche types ↗</a><p>查阅日期2026-12-30。出发前向雪场及具备资质的当地向导确认，并接受雪崩教育。本站不提供实时雪崩预报。</p>`)
+ $('#toggleHazard').onclick=()=>{M.setAvalanche();hazardButton();hazardPanel()}
+}
+function hazardButton(){
+ $('#hazard').setAttribute('aria-pressed',M.avalanche)
+ $('#hazard').classList.toggle('active',M.avalanche)
+ $('#hazardKey').hidden=!M.avalanche
+ M.redraw()
+}
+$('#hazard').onclick=()=>{M.setAvalanche();hazardButton()}
+function poiRows(list){
+ return list.map(p=>'<button class="row" data-poi="'+p.id+'">'+(p.kind==='medical'?'<b class="healthMark">＋</b>':icon('house'))+'<span>'+p.name+'<small>约位 · 点击查看来源与限制</small></span>'+icon('right',15)+'</button>').join('')
+}
+function bindPOIs(){
+ $$('[data-poi]').forEach(b=>b.onclick=()=>openPOI(M.pois.find(p=>p.id===b.dataset.poi)))
+}
+async function openPOI(p){
+ if(!p)return
+ if(!M.wide){await enterRegion('places');if(!M.wide)return}
+ show('poi',p.name,`<div class="caution">${p.note}</div><p>坐标 WGS 84<br>${p.lat.toFixed(5)}° N &nbsp; ${p.lon.toFixed(5)}° E</p>
+ ${p.kind==='medical'?'<a class="call emergencyCall" href="tel:120">拨打120医疗急救</a>'+ (p.id.startsWith('aid-')?'<a class="call" href="tel:4000045800">雪场救援联络 400-004-5800</a>':'') + '<p>机构医务室直拨电话尚未核实。120可协助确认医疗接诊与转运安排。</p><button class="wide" data-panel="emergency">其他急救联络与报位</button>':''}
+ ${p.sources.map(([n,u])=>'<a class="row sourceLink" target="_blank" rel="noopener" href="'+u+'">'+n+' ↗</a>').join('')}<p>核对日期2026-12-30。约位仅用于浏览，入口、开放和接诊能力请先确认。</p><button id="poiMap" class="wide primary">收起面板查看位置</button>`)
+ M.focusPOI(p)
+ $('#poiMap').onclick=closeRegionPanel
+}
+addEventListener('poi',e=>openPOI(e.detail))
+function emergencyPanel(){
+ show('emergency','急救与求助',`<a class="call emergencyCall" href="tel:120"><span>医疗急救</span><strong>120</strong><small>点击拨号 · 请说明禾木 / 吉克普林及具体位置</small></a>
+ <a class="call" href="tel:110"><span>报警求助</span><strong>110</strong></a>
+ <div class="box"><b>吉克普林雪场救援联络</b><a class="call emergencyCall" href="tel:4000045800"><strong>400-004-5800</strong></a><p>富蕴县文旅局官方澎湃号于2025-03-11公布的吉克普林救援电话。2026-12-30查阅，未实际拨测，当前接通与值守情况请确认。未接通时拨120并联系现场巡逻人员。</p><a target="_blank" rel="noopener" href="https://m.thepaper.cn/newsDetail_forward_30382131">富蕴旅游·救援电话出处 ↗</a></div>
+ <div class="box"><b>其他雪场咨询联络 · 用途待确认</b><a class="call" href="tel:09066515555"><strong>0906-6515555</strong></a><p>第三方雪场介绍页所列号码，当前有效性与具体用途待确认。</p><a target="_blank" rel="noopener" href="https://www.xuenarui.com/resorts/63">第三方号码出处 ↗</a></div>
+ <button id="locateEmergency" class="wide primary">获取我的坐标用于报位</button><p id="myLocation" role="status">定位只在本机读取，不上传。山区可能无网络或定位不准。</p>
+ <h3>医疗设施与服务大厅</h3>${poiRows(M.pois.filter(p=>p.kind==='medical'))}
+ <div class="caution">卫生院入口、雪场医务室房间及直拨号码仍待核实。标记为约位。不要依靠此地图决定转运或自救路线。</div>
+ <h3>电话报位时</h3><p>说清雪道名及编号、最近索道站或救援定位牌、人数及伤情、可回拨号码。优先向巡逻人员提供现场定位牌信息。</p><small>资料核对日期2026-12-30，电话尚未实际拨测。</small>`)
+ bindPOIs()
+ $('#locateEmergency').onclick=()=>{
+  const output=$('#myLocation')
+  if(!navigator.geolocation){output.textContent='此浏览器不支持定位。请提供现场定位牌或手机系统地图中的位置。';return}
+  output.textContent='正在定位…'
+  navigator.geolocation.getCurrentPosition(p=>{
+   if(!output.isConnected)return
+   const {latitude:a,longitude:o,accuracy}=p.coords
+   output.innerHTML='手机报告坐标<br><b>'+a.toFixed(6)+'° N, '+o.toFixed(6)+'° E</b><br>系统估计精度 ±'+Math.round(accuracy)+' m。请同时描述现场标志。'
+  },()=>{if(output.isConnected)output.textContent='无法获取定位。请使用手机系统地图、现场定位牌或向工作人员报位。'},{enableHighAccuracy:true,timeout:15000,maximumAge:0})
+ }
+}
+function sourceDirectory(){
+ return '<h3>第三方线路溯源</h3><p>以下为平台检索入口。当前未取得可公开验证的具体轨迹，登录或访问限制期间不复制线路，不将平台入口计为已验证滑雪路线。</p>'+[
+ ['两步路 · 禾木线路检索','https://www.2bulu.com/track/track_search.htm?keyword=%E7%A6%BE%E6%9C%A8'],
+ ['六只脚 · 禾木线路检索','https://www.foooooot.com/search/?c=trip&keyword=%E7%A6%BE%E6%9C%A8'],
+ ['Wikiloc · Xinjiang ski touring','https://www.wikiloc.com/trails/ski-touring/china/xinjiang']
+ ].map(([n,u])=>'<a class="row sourceLink" href="'+u+'" target="_blank" rel="noopener">'+n+' ↗</a>').join('')+'<p>可在“导入GPX”中查看经许可获得的轨迹，原文件保留其平台与作者来源。历史轨迹不能证明当日开放或安全。</p>'
+}
+
+
+hazardButton()
 try{
  const read=async name=>(await fetch('./assets/'+name+'.json')).json()
  let [_,data,posts]=await Promise.all([M.init(icon,detail),read('weather'),read('community')])
