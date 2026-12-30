@@ -2,36 +2,39 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 40'%3E%3Cpath fill='%231666f5' d='M0 33 17 6l6 10-5 8-2-4-8 13zm14 0L31 4l17 29H38L31 20l-3 5 5 8Z'/%3E%3C/svg%3E"><meta name="description" content="在三维地图上查看新疆禾木村周边山峰、吉克普林雪道、索道、海拔剖面、坡度、登山滑雪轨迹和逐小时天气。"><title>禾木 · 吉克普林 | 3D 雪场与登山滑雪地图</title>
 <link rel="stylesheet" href="./style.css"></head>
-<body>
+<body class="map-first">
 <a class="skipLink" href="#map">跳到三维地图</a>
 <main id="map" aria-label="吉克普林交互式三维地形，拖动旋转，右键平移，滚轮缩放" tabindex="0">
 <canvas id="terrain" aria-hidden="true"></canvas><canvas id="lines" aria-hidden="true"></canvas><canvas id="motion" aria-hidden="true"></canvas><div id="annotations" role="group" aria-label="地图标记"></div>
 </main>
-<div id="loading"><span></span><b>正在展开禾木雪山…</b><small>首次加载需下载地形资源</small><a class="call emergencyCall" href="tel:120">医疗急救 120</a><button class="link" onclick="location.reload()">加载异常时点此重试</button></div>
+<div id="loading"><span></span><b>正在展开禾木雪山…</b><small>首次加载需下载地形资源</small><button class="link" onclick="location.reload()">加载异常时点此重试</button></div>
 <header>
 <button id="brand" class="surface" data-panel="place">
 <svg width="47" height="40" viewBox="0 0 48 40" fill="none"><path fill="#1466f5" d="M0 33 17 6l6 10-5 8-2-4-8 13zm14 0L31 4l17 29H38L31 20l-3 5 5 8Z"/></svg>
 <div>禾木 · 吉克普林<small>HEMU &nbsp; / &nbsp; ALTAY</small></div><i data-i="down"></i></button>
-<nav class="surface"><button data-panel="map" class="active"><i data-i="mount"></i>雪场地图</button><button id="summits" data-panel="valley"><i data-i="mount"></i>登山滑雪</button><button data-panel="runs"><i data-i="route"></i>雪道索引</button><button data-panel="forecast"><i data-i="cloud"></i>天气预报</button><button data-panel="social"><i data-i="chat"></i>雪友动态</button></nav>
-<div id="topRight"><button id="emergency" class="surface" data-panel="emergency" aria-label="急救电话与医疗点">急救</button><button id="wind" class="surface active" aria-pressed="true"><i data-i="wind"></i>风场</button><button id="layers" class="surface" data-panel="layers" title="图层设置"><i data-i="layers"></i><b>图层</b></button><button id="full" class="surface" aria-label="全屏" title="全屏"><i data-i="full"></i></button></div>
+<nav class="surface" aria-label="主要功能"><button data-panel="map" class="active"><i data-i="mount"></i>雪场地图</button><button id="summits" data-panel="valley"><i data-i="mount"></i>登山滑雪</button><button data-panel="runs"><i data-i="route"></i>雪道索引</button><button data-panel="forecast"><i data-i="cloud"></i>天气预报</button><button data-panel="social"><i data-i="chat"></i>雪友动态</button></nav>
+<div id="topRight"><button id="weatherQuick" class="surface" data-panel="forecast" aria-label="打开山地天气">天气</button><button id="language" class="surface" aria-label="Switch to English">EN</button><button id="focusMap" class="surface" aria-pressed="false" title="隐藏界面，专心看地图"><i data-i="full"></i><b>净览</b></button><button id="emergency" class="surface" data-panel="emergency" aria-label="急救电话与医疗点">急救</button><button id="wind" class="surface active" aria-pressed="true"><i data-i="wind"></i>风场</button><button id="layers" class="surface" data-panel="layers" title="图层设置"><i data-i="layers"></i><b>图层</b></button><button id="full" class="surface" aria-label="全屏" title="全屏"><i data-i="full"></i></button></div>
 </header>
 <div id="contextBar" class="surface"><span>48°36′ N · 87°33′ E</span><button data-panel="quality">资料核验 ↗</button></div>
-<div id="legend" class="surface"></div><button id="hazard" class="surface" aria-pressed="true">⚠ 雪崩地形</button><div id="hazardKey" class="surface"><div class="hazardKeyHead"><b>潜在起滑坡面 ≥30°</b><button id="closeHazardKey" aria-label="关闭坡度说明" title="关闭坡度说明"><i data-i="close"></i></button></div><span><i></i>30–35° <i></i>35–45° <i></i>≥45°</span><small>未覆盖冲出区 · 无着色也可能有风险</small><button data-panel="hazard">方法与局限 ↗</button></div>
+<div id="legend" class="surface"></div><button id="hazard" class="surface" aria-pressed="true" title="查看雪崩地形说明">⚠ 坡度着色 · 非风险预报</button><div id="hazardKey" class="surface" hidden><div class="hazardKeyHead"><b>潜在起滑坡面 ≥30°</b><button id="closeHazardKey" aria-label="关闭坡度说明" title="关闭坡度说明"><i data-i="close"></i></button></div><span><i></i>30–35° <i></i>35–45° <i></i>≥45°</span><small>未覆盖冲出区 · 无着色也可能有风险</small><button data-panel="hazard">方法与局限 ↗</button></div>
 <section id="overviewInset" class="surface" aria-label="禾木河谷位置概览"></section>
 <div id="forecastState" class="surface" aria-live="polite">读取天气资料…</div>
 <button id="mobileLayers" class="surface" data-panel="layers" aria-label="打开图层与显示设置">图层</button>
 <div id="renderWarning" class="surface" hidden role="alert">三维渲染已暂停，急救电话仍可使用。<button onclick="location.reload()">重新加载</button></div>
 <div id="relief" class="surface" hidden></div><div id="probe" class="surface" hidden></div><div id="controls">
 <button id="compass" title="正北朝上" class="surface"><div><b>N</b><svg width="24" height="33" viewBox="0 0 24 34"><path fill="#fc4e46" d="M12 0 20 19 12 16 4 19Z"/><path fill="#19334c" d="M12 34 20 19 12 16 4 19Z"/></svg></div></button>
-<div class="surface"><button id="tilt" title="切换俯视图">2D</button><button id="home" title="恢复全景"><i data-i="center"></i></button></div>
+<div class="surface"><button id="tilt" title="切换俯视图">2D</button><button id="home" title="恢复全景"><i data-i="mount"></i></button></div>
 <div class="surface"><button id="plus" title="放大"><i data-i="plus"></i></button><button id="minus" title="缩小"><i data-i="minus"></i></button></div>
+<button id="locateMe" class="surface" title="在地图上定位我" aria-label="在地图上定位我" aria-pressed="false"><i data-i="center"></i></button>
 </div>
+<button id="locationStatus" class="surface" hidden aria-live="polite"></button>
 <section id="weather" class="surface"></section>
 <section id="timeline" class="surface"></section>
 <footer><span id="scale"></span><button data-panel="info">© OpenStreetMap &nbsp; · &nbsp; Copernicus DEM &nbsp; · &nbsp; Open-Meteo &nbsp; <i data-i="info"></i></button></footer>
 <aside id="drawer" class="surface" hidden role="region" aria-label="地图详情"></aside>
 <div id="hover" hidden></div><div id="notice" hidden role="status"></div>
 <div id="flight" class="surface" hidden></div>
+<dialog id="dialDialog" aria-labelledby="dialTitle"><h2 id="dialTitle">确认拨打电话</h2><p id="dialNumber"></p><p>将打开手机拨号界面。</p><div class="dialActions"><button id="cancelCall" autofocus>取消</button><a id="confirmCall" class="primary">确认拨号</a></div></dialog>
 <script>if(location.protocol==="file:"&&location.pathname.endsWith("/index.html"))location.replace("./Hemu-3D.html")</script>
 <script type="module" src="./app.js" onerror="document.querySelector('#loading b').textContent='脚本加载失败，请检查网络后重试'"></script>
 </body></html>

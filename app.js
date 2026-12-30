@@ -1,6 +1,20 @@
 import * as M from './mountain.js'
+import {initLanguage,english,translate} from './i18n.js'
+import {initLocation} from './location.js'
 import {escapeHTML as safe,numeric,display,readFavorites,writeFavorites,normalizeForecast,forecastHour} from './data.js'
 const $=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s))
+initLanguage()
+// Never expose a dialable target during loading. Every phone link requires a second deliberate action.
+const dialDialog=$('#dialDialog')
+document.addEventListener('click',e=>{
+ const link=e.target.closest('a[href^="tel:"]')
+ if(!link||link.id==='confirmCall')return
+ e.preventDefault();$('#dialNumber').textContent=link.getAttribute('href').slice(4)
+ $('#confirmCall').setAttribute('href',link.getAttribute('href'));dialDialog.showModal();$('#cancelCall').focus()
+},true)
+$('#cancelCall').onclick=()=>dialDialog.close()
+$('#confirmCall').onclick=()=>{dialDialog.close();setTimeout(()=>$('#confirmCall').removeAttribute('href'),0)}
+dialDialog.addEventListener('close',()=>{if(document.activeElement!==$('#confirmCall'))$('#confirmCall').removeAttribute('href')})
 const paths={
  down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',left:'M15 6l-6 6 6 6',close:'M6 6l12 12M6 18 18 6',
  mount:'M2 19 10 4l4 7 3-4 6 12H2ZM7 10l3 2 3-2',
@@ -35,6 +49,10 @@ function wx(c,size=31,h=12){
 let panel='',idx=14,level=2,weather,live=false,clock,noticeId,community=[],fav=[];
 try{fav=readFavorites(localStorage)}catch{}
 let ready=false,forecastUpdated='',weatherError=''
+initLocation(M,{show,toast,isReady:()=>ready,prepareRegion:async()=>{
+ await M.loadValley();return ()=>{M.setValley(true);reliefBar()}
+}})
+const timeBar=$('#timeline'),weatherParking=document.createDocumentFragment()
 const zones=['山脚','山腰','山顶'],heights=[1440,2115,2767],drawer=$('#drawer'),fmt=n=>String(n).padStart(2,'0');
 function toast(s){$('#notice').textContent=s;$('#notice').hidden=false;clearTimeout(noticeId);noticeId=setTimeout(()=>$('#notice').hidden=true,2600)}
 const weatherUrl='https://api.open-meteo.com/v1/forecast?latitude=48.5875,48.6063,48.6296&longitude=87.558,87.5527,87.5546&elevation=1440,2115,2767&hourly=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,snowfall,snow_depth,visibility,cloud_cover&wind_speed_unit=ms&timezone=Asia%2FShanghai&forecast_days=7';
@@ -68,14 +86,16 @@ function paintWeather(){
  <button class="now flex" data-wind="${windName(f.dir)} ${display(f.speed,1)} m/s" data-panel="forecast">${wx(f.code,58,f.hour)}<span id="temp">${display(f.temp)}°C</span><div><b>${wxNames(f.code)}</b><br><small>体感 ${display(f.feel)}°C</small></div></button>
  ${stats([[windName(f.dir),display(f.speed,1),'m/s'],['阵风',display(f.gust,1),'m/s'],['积雪深度',f.depth,'cm']])}`
  $('#zone').onchange=e=>{level=+e.target.value;paintWeather()}
- let num=Math.min(n,innerWidth<650?5:innerWidth<1150?8:10),start=Math.min(n-num,Math.max(0,idx-Math.floor((num-1)/2)))
- $('#timeline').innerHTML=`<div class="between"><div class="flex"><button class="primary" id="play" title="${clock?'暂停':'逐小时播放'}">${icon(clock?'pause':'play',15)}</button>
+ let num=Math.min(n,5),start=Math.min(n-num,Math.max(0,idx-Math.floor((num-1)/2)))
+ timeBar.innerHTML=`<div class="between"><div class="flex"><button class="primary" id="play" title="${clock?'暂停':'逐小时播放'}">${icon(clock?'pause':'play',15)}</button>
  <select id="day" aria-label="预报日期">${forecastDays().map((_,i)=>`<option value="${i}" ${i===d?'selected':''}>${dayName(i)}</option>`).join('')}</select><span class="time">${f.time.slice(11)}</span></div>
  <div class="flex"><span class="muted">北京时间</span><button class="sq" id="prev" aria-label="前一小时">${icon('left',17)}</button><button class="sq" id="next" aria-label="后一小时">${icon('right',17)}</button></div></div>
  <div class="hours">${Array.from({length:num},(_,j)=>{let i=start+j,h=hour(i);return `<button data-hour="${i}" class="hour ${idx===i?'chosen':''}" title="${h.time.replace('T',' ')} · ${wxNames(h.code)} · ${windName(h.dir)} ${h.speed} m/s"><small>${fmt(h.hour)}:00</small>${wx(h.code,31,h.hour)}${display(h.temp)}°</button>`}).join('')}</div>`
- $('#day').onchange=e=>{const d=forecastDays()[+e.target.value];changeTime(d.indices.find(i=>hour(i).hour===f.hour)??d.start)}
- $('#prev').onclick=()=>changeTime(idx-1);$('#next').onclick=()=>changeTime(idx+1)
- $('#play').onclick=()=>{if(clock){clearInterval(clock);clock=null}else clock=setInterval(()=>{idx=(idx+1)%n;paintWeather()},1800);paintWeather()}
+ timeBar.querySelector('#day').onchange=e=>{const d=forecastDays()[+e.target.value];changeTime(d.indices.find(i=>hour(i).hour===f.hour)??d.start)}
+ timeBar.querySelector('#prev').onclick=()=>changeTime(idx-1);timeBar.querySelector('#next').onclick=()=>changeTime(idx+1)
+ timeBar.querySelector('#play').onclick=()=>{if(clock){clearInterval(clock);clock=null}else clock=setInterval(()=>{idx=(idx+1)%n;paintWeather()},1800);paintWeather()}
+ $('#weatherQuick').innerHTML=wx(f.code,23,f.hour)+'<span>'+display(f.temp)+'°</span><small>'+display(f.speed,1)+' m/s</small>'
+ $('#weatherQuick').title=zones[level]+' · '+f.time.replace('T',' ')+' · '+(live?'模型预报':'离线快照')
  $('#forecastState').textContent=live?'预报获取 '+forecastUpdated+' · 模型值': '离线快照 '+weather[0].hourly.time[0].slice(0,10)
  $('#forecastState').classList.toggle('stale',!live)
  if(panel=='forecast')forecastPanel()
@@ -103,7 +123,7 @@ function reliefBar(){
  bar.hidden=!M.wide
  bar.innerHTML=`<div class="flex"><button id="listRegion">${icon('mount',16)}山峰与线路</button><button id="slope" class="${M.slope?'active':''}">坡度</button><button id="contour" class="${M.contour?'active':''}">等高线</button><button id="allHills">${icon('center',16)}全域</button></div>
  ${M.slope?'<div class="angleKey"><span>坡度 ≥</span>'+[25,30,35,40,45].map((x,i)=>'<span><i style="background:'+['#ffda43','#ff991f','#ff562e','#c72147','#751c8f'][i]+'"></i>'+x+'°</span>').join('')+'</div>':''}
- <small>禾木周边 48 × 48 km · ${M.contour?'等高距 100 m · ':''}非导航用途</small>`
+`
  $('#listRegion').onclick=()=>{if(drawer.hidden)valleyPanel(tab,false);else closeRegionPanel()}
  $('#allHills').onclick=()=>{closeRegionPanel();M.valleyHome()}
  for(let k of ['contour','slope'])$('#'+k).onclick=()=>{M.setShade(k);reliefBar()}
@@ -173,9 +193,11 @@ function activeNav(){
 let previousFocus
 function show(name,title,body){
  if(drawer.hidden)previousFocus=document.activeElement
+ if(drawer.contains(timeBar))weatherParking.append(timeBar)
+ document.body.classList.remove('map-focus');$('#focusMap').setAttribute('aria-pressed','false')
 
- if(name!='forecast'&&clock){clearInterval(clock);clock=null;$('#play').innerHTML=icon('play',15)}panel=name;activeNav();drawer.hidden=false;drawer.classList.toggle('right',name=='layers')
- document.body.classList.toggle('open',name!='layers'||innerWidth<600)
+ if(name!='forecast'&&clock){clearInterval(clock);clock=null;timeBar.querySelector('#play').innerHTML=icon('play',15)}panel=name;activeNav();drawer.hidden=false;drawer.classList.toggle('right',name=='layers');drawer.dataset.view=name
+ document.body.classList.add('open')
  drawer.innerHTML=`<div class="head between"><div>${title}</div><button data-panel="map" aria-label="关闭">${icon('close',18)}</button></div><div class="body">${body}</div>`
 }
 function dismiss(){
@@ -188,7 +210,7 @@ function runPanel(){
  show('runs','雪道与索道',`<input class="search" placeholder="搜索雪道名或编号，如 E1、N12" type="search" autocomplete="off" aria-label="搜索雪道"><div class="chips"></div><div id="count" class="muted"></div><div id="results"></div>`)
  let filter='all'
  function update(){
-  let q=$('.search').value.trim().toLowerCase(),arr=M.runs.filter(r=>[r.name,r.ref,r.chartRef,r.osmName].some(v=>String(v||'').toLowerCase().includes(q))&&(filter=='all'?!M.backcountry(r):filter=='saved'?fav.includes(r.id):r.grade==filter))
+  let q=$('.search').value.trim().toLowerCase(),arr=M.runs.filter(r=>[r.name,translate(r.name),r.ref,r.chartRef,r.osmName].some(v=>String(v||'').toLowerCase().includes(q))&&(filter=='all'?!M.backcountry(r):filter=='saved'?fav.includes(r.id):r.grade==filter))
   $('.chips').innerHTML=[['all',['雪道与索道']],...Object.entries(M.grades).filter(([g])=>g!=='gpx'),['saved',['收藏']]].map(([g,[s]])=>`<button data-g="${g}" class="${g==filter?'active':''}">${s}</button>`).join('')
   $('#count').textContent=(filter=='freeride'?'非巡护区域，有雪崩等风险，请勿据此滑行。':'')+arr.length+' 个地图线段 · 开放情况请以现场为准'
   $('#results').innerHTML=arr.map(row).join('')||'<p>没有匹配的线路</p>'
@@ -207,7 +229,7 @@ function detail(r){
  legend()
  let a=Math.min(...r.heights),b=Math.max(...r.heights),pts=r.heights.map((v,i)=>(r.dist[i]/r.len*320).toFixed(1)+','+(92-84*(v-a)/(b-a||1)).toFixed(1)).join(' ')
  let saved=fav.includes(r.id)
- show('detail',`<div class="flex"><button id="returnRuns" aria-label="返回索引">${icon('left',16)}</button>${safe(r.name)}</div>`,`
+ show('detail',`<div class="flex"><button id="returnRuns" aria-label="返回索引">${icon('left',16)}</button><span>${safe(r.name)}<small class="originalName" data-original-language lang="zh-CN">${safe(r.name)}</small></span></div>`,`
  <div class="between"><div class="flex">${M.dot(r.grade)} ${M.grades[r.grade][0]}${r.lift?({gondola:' · 吊厢',chair_lift:' · 吊椅',platter:' · 拖牵',magic_carpet:' · 魔毯'})[r.lift]||'':''}</div><button class="chip" id="save" ${r.local?"hidden":""}>${icon('bookmark',16)}${saved?'已收藏':'收藏'}</button></div>
  ${stats([['线段全长',(r.len/1000).toFixed(2),'km'],['垂直落差',r.drop,'m'],['平均坡角',Math.round(Math.asin(Math.min(1,r.drop/r.len))*180/Math.PI),'°']])}
  ${M.wide?caution+stats([['累计爬升',gain(r,1),'m'],['累计下降',gain(r,-1),'m']])+'<small>按约 30 m 采样估算，含高程噪声。</small>':''}
@@ -251,9 +273,10 @@ function forecastPanel(){
  <div class="box"><div class="between"><div class="flex">${wx(f.code,51,f.hour)}<strong style="font-size:28px">${display(f.temp)}°</strong> ${wxNames(f.code)}</div><span>体感 ${display(f.feel)}°C</span></div>
  ${stats([[windName(f.dir)+(numeric(f.dir)?' '+f.dir+'°':''),display(f.speed,1),'m/s'],['阵风',display(f.gust,1),'m/s'],['能见度',display(numeric(f.vis)?f.vis/1000:null,1),'km']])}
  ${stats([['每小时降雪',display(f.snow,1),'cm'],['积雪深度',f.depth,'cm'],['云量',display(f.cloud),'%']])}</div>
- <h3>逐日预报</h3>${forecastDays().map((d,i)=>{const a=d.indices.map(j=>weather[level].hourly.temperature_2m[j]).filter(numeric),sample=d.indices.find(j=>hour(j).hour===14)??d.start,w=hour(sample);return `<button class="row" data-hour="${d.indices.find(j=>hour(j).hour===f.hour)??d.start}"><span>${dayName(i)}</span>${wx(w.code,25)} ${a.length?Math.round(Math.min(...a)):'—'}° ~ ${a.length?Math.round(Math.max(...a)):'—'}° ${icon('right',15)}</button>`}).join('')}
+ <div id="forecastTimeline"></div><h3>逐日预报</h3>${forecastDays().map((d,i)=>{const a=d.indices.map(j=>weather[level].hourly.temperature_2m[j]).filter(numeric),sample=d.indices.find(j=>hour(j).hour===14)??d.start,w=hour(sample);return `<button class="row" data-hour="${d.indices.find(j=>hour(j).hour===f.hour)??d.start}"><span>${dayName(i)}</span>${wx(w.code,25)} ${a.length?Math.round(Math.min(...a)):'—'}° ~ ${a.length?Math.round(Math.max(...a)):'—'}° ${icon('right',15)}</button>`}).join('')}
  <p class="forecastMeta">${live?'北京时间 '+forecastUpdated+' 获取模型预报':'离线快照覆盖 '+weather[0].hourly.time[0].replace('T',' ')+' 至 '+weather[0].hourly.time.at(-1).replace('T',' ')}。${weatherError} 缺失值以 — 显示。</p><button id="refreshWeather" class="wide">重新获取天气</button>
  <p>Open-Meteo ${live?'网格预报':'离线快照，可能已过期'}。时间为北京时间。风线按所选海拔的近地风向与风速绘制，局部弯曲根据山坡模拟。积雪为模型值。</p>`)
+ $('#forecastTimeline').append(timeBar)
  $('#refreshWeather').onclick=refreshForecast
  $$('[data-level]').forEach(b=>b.onclick=()=>{level=+b.dataset.level;paintWeather()})
  $('#now').onclick=()=>{let n=weather[0].hourly.time.findIndex(a=>a.startsWith(beijing()));if(n<0)toast('快照中没有当前时刻');else changeTime(n)}
@@ -263,14 +286,15 @@ function windButton(){
 }
 function layerPanel(){
  let opts={wind:'动态风场',snow:'随预报降雪',light:'随时间调整光照',trees:'立体森林',buildings:'建筑',names:'地名与线路标注',free:'野雪线路'}
- show('layers','地图图层',Object.entries(opts).map(([k,t])=>`<button class="row" data-layer="${k}" aria-pressed="${k=='free'?M.active.has('freeride'):M.layers[k]}"><span>${t}</span><i class="toggle ${(k=='free'?M.active.has('freeride'):M.layers[k])?'on':''}"></i></button>`).join('')+'<p>野雪线路仅供了解地形，不能用于导航。风场为当前所选海拔的模拟流线。</p><button class="link" data-panel="info">地图操作与数据来源</button>')
+ show('layers','地图图层','<h3>雪道难度筛选</h3><div class="layerGrades">'+Object.entries(M.grades).filter(([g])=>!['gpx','tour','freeride'].includes(g)).map(([g,[name]])=>'<button data-grade="'+g+'" aria-pressed="'+M.active.has(g)+'" class="'+(M.active.has(g)?'chosen':'')+'">'+M.dot(g)+name+'</button>').join('')+'</div><button class="row" id="layerAvalanche" aria-pressed="'+M.avalanche+'"><span>雪崩地形着色</span><i class="toggle '+(M.avalanche?'on':'')+'"></i></button><button class="link" data-panel="hazard">坡度图例与方法</button>'+Object.entries(opts).map(([k,t])=>`<button class="row" data-layer="${k}" aria-pressed="${k=='free'?M.active.has('freeride'):M.layers[k]}"><span>${t}</span><i class="toggle ${(k=='free'?M.active.has('freeride'):M.layers[k])?'on':''}"></i></button>`).join('')+'<p>野雪线路仅供了解地形，不能用于导航。风场为当前所选海拔的模拟流线。</p><button class="link" data-panel="info">地图操作与数据来源</button>')
+ $('#layerAvalanche').onclick=()=>{M.setAvalanche();hazardButton();layerPanel()}
  $$('[data-layer]').forEach(b=>b.onclick=()=>{let k=b.dataset.layer;if(k=='free')switchGrade('freeride');else M.layers[k]=!M.layers[k];windButton();layerPanel()})
 }
 function switchGrade(g){
  if(M.active.has(g))M.active.delete(g);else M.active.add(g);legend();M.redraw()
 }
 function socialPanel(){
-  show('social','雪友动态','<p>点击前往公开原帖。内容由各平台提供。</p>'+(community.length?'':'<p>原帖列表暂未加载，请稍后刷新。没有缓存评论或个人资料。</p>')+community.map(p=>'<a class="row sourceLink" target="_blank" rel="noopener noreferrer" href="'+p.url+'"><span>'+safe(p.name)+'</span>'+icon('arrow',15)+'</a>').join(''))
+  show('social','雪友动态','<p>点击前往公开原帖。内容由各平台提供。</p>'+(community.length?'':'<p>原帖列表暂未加载，请稍后刷新。没有缓存评论或个人资料。</p>')+community.map(p=>'<a class="row sourceLink" target="_blank" rel="noopener noreferrer" href="'+p.url+'"><span data-original-language>'+safe(p.name)+'</span>'+icon('arrow',15)+'</a>').join(''))
 }
 function placePanel(){
  show('place','禾木 · 吉克普林',`<div class="eyebrow">HEMU VALLEY / XINJIANG</div><h2 class="placeTitle">从村落到雪山</h2>${overviewMap('large')}<p>新疆 · 阿勒泰地区 · 布尔津县</p><button class="row" data-panel="emergency">＋ 急救电话与医疗点</button>${poiRows(M.pois)}<button class="row" id="overview">${icon('mount')} 雪场全景</button>${M.places.map(([s,x,z,c,i,a],j)=>`<button class="row" data-place="${j}">${icon(i)}<span>${s}</span><small>${a||''}</small>${icon('right',15)}</button>`).join('')}<button class="wide link" data-panel="info">地图使用说明与数据来源</button>`)
@@ -297,12 +321,17 @@ document.addEventListener('click',e=>{
   let r=[...M.runs,...M.gpx].find(r=>r.id==run)
   if(!M.wide&&M.backcountry(r))enterRegion('lines',r);else M.choose(r)
  }
- if(grade)switchGrade(grade);if(h!=null)changeTime(+h)
+ if(grade){switchGrade(grade);if(panel==='layers')layerPanel()}if(h!=null)changeTime(+h)
 })
+$('#focusMap').onclick=()=>{
+ const enabled=!document.body.classList.contains('map-focus')
+ if(enabled){requestId++;drawer.hidden=true;document.body.classList.remove('open');panel='';M.clear()}
+ document.body.classList.toggle('map-focus',enabled);$('#focusMap').setAttribute('aria-pressed',enabled);M.redraw()
+}
 $('#wind').onclick=()=>{M.layers.wind=!M.layers.wind;windButton();if(panel=='layers')layerPanel()}
 $('#home').onclick=()=>{if(M.wide){closeRegionPanel();M.valleyHome()}else{dismiss();M.home()}}
 $('#full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{toast('当前窗口不支持全屏')}}
-addEventListener('dismiss',dismiss);addEventListener('keydown',e=>{if(e.key=='Escape'){if(!$('#flight').hidden)M.endFlight();else if(M.wide&&!drawer.hidden)closeRegionPanel();else dismiss()}})
+addEventListener('dismiss',dismiss);addEventListener('keydown',e=>{if(e.key=='Escape'){if(dialDialog.open)return;if(!$('#flight').hidden)M.endFlight();else if(M.wide&&!drawer.hidden)closeRegionPanel();else if(document.body.classList.contains('map-focus')){document.body.classList.remove('map-focus');$('#focusMap').setAttribute('aria-pressed','false');M.redraw()}else dismiss()}})
 addEventListener('place',e=>toast(e.detail))
 addEventListener('resize',()=>paintWeather())
 const trailMap='https://66ski.com/img/trailmap/hemu.jpg'
@@ -322,15 +351,15 @@ function hazardPanel(){
  <a class="sourceLink row" target="_blank" rel="noopener" href="https://www.slf.ch/en/avalanches/avalanche-science-and-prevention/avalanche-types/">SLF · Avalanche types ↗</a><p>查阅日期2026-12-30。出发前向雪场及具备资质的当地向导确认，并接受雪崩教育。本站不提供实时雪崩预报。</p>`)
  $('#toggleHazard').onclick=()=>{M.setAvalanche();hazardButton();hazardPanel()}
 }
-let hazardKeyDismissed=false
+let hazardKeyDismissed=true
 function hazardButton(){
- $('#hazard').setAttribute('aria-pressed',M.avalanche)
+ $('#hazard').setAttribute('aria-pressed',M.avalanche);$('#hazard').hidden=!M.avalanche
  $('#hazard').classList.toggle('active',M.avalanche)
  $('#hazardKey').hidden=!M.avalanche||hazardKeyDismissed
  M.redraw()
 }
 $('#closeHazardKey').onclick=()=>{hazardKeyDismissed=true;hazardButton();$('#hazard').focus({preventScroll:true})}
-$('#hazard').onclick=()=>{M.setAvalanche();if(M.avalanche)hazardKeyDismissed=false;hazardButton()}
+$('#hazard').onclick=()=>hazardPanel()
 function poiRows(list){
  return list.map(p=>'<button class="row" data-poi="'+p.id+'">'+(p.kind==='medical'?'<b class="healthMark">＋</b>':icon('house'))+'<span>'+p.name+'<small>约位 · 点击查看来源与限制</small></span>'+icon('right',15)+'</button>').join('')
 }
@@ -365,7 +394,7 @@ function emergencyPanel(){
   navigator.geolocation.getCurrentPosition(p=>{
    if(!output.isConnected)return
    const {latitude:a,longitude:o,accuracy}=p.coords
-   output.innerHTML='手机报告坐标<br><b>'+a.toFixed(6)+'° N, '+o.toFixed(6)+'° E</b><br>系统估计精度 ±'+Math.round(accuracy)+' m。请同时描述现场标志。<button id="copyLocation" class="wide">复制报位坐标</button>';$('#copyLocation').onclick=async()=>{try{await navigator.clipboard.writeText('浏览器报告坐标 '+a.toFixed(6)+' N, '+o.toFixed(6)+' E，估计精度 ±'+Math.round(accuracy)+' m。请结合现场定位牌核对。');toast('已复制坐标，请向接线员说明现场标志')}catch{toast('复制失败，请手动选择坐标')}}
+   output.innerHTML='手机报告坐标<br><b>'+a.toFixed(6)+'°, '+o.toFixed(6)+'° (WGS 84)</b><br>系统估计精度 ±'+Math.round(accuracy)+' m。请同时描述现场标志。<button id="copyLocation" class="wide">复制报位坐标</button>';$('#copyLocation').onclick=async()=>{try{await navigator.clipboard.writeText('WGS 84 '+a.toFixed(6)+', '+o.toFixed(6)+'，估计精度 ±'+Math.round(accuracy)+' m。请结合现场定位牌核对。');toast('已复制坐标，请向接线员说明现场标志')}catch{toast('复制失败，请手动选择坐标')}}
   },()=>{if(output.isConnected)output.textContent='无法获取定位。请使用手机系统地图、现场定位牌或向工作人员报位。'},{enableHighAccuracy:true,timeout:15000,maximumAge:0})
  }
 }
@@ -389,7 +418,7 @@ function downloadEmergencyCard(){
  '卫生院入口、医务室具体房间、当前接诊与机构直拨号码仍待核实。此卡不能用于救援导航或选择转运路线。',
  '网站 https://whosthatsabrina.github.io/hemu-ski-map/'
  ].join('\n')
- const u=URL.createObjectURL(new Blob(['\ufeff'+text],{type:'text/plain;charset=utf-8'})),a=document.createElement('a')
+ const u=URL.createObjectURL(new Blob(['\ufeff'+(english()?text.split('\n').map(translate).join('\n'):text)],{type:'text/plain;charset=utf-8'})),a=document.createElement('a')
  a.href=u;a.download='禾木-急救联络卡-2026-12-30.txt';a.click();setTimeout(()=>URL.revokeObjectURL(u),3000);toast('已生成急救联络卡，请确认文件保存到手机')
 }
 function sourceDirectory(){
@@ -478,6 +507,7 @@ try{
  refreshForecast();setInterval(refreshForecast,1800000)
 }catch(e){
  console.error(e)
- $('#loading').innerHTML='<h2>三维地图暂未加载</h2><p>请检查网络及浏览器 WebGL 2 支持。</p><button class="primary wide" id="reloadMap">重新加载地图</button><a class="call emergencyCall" href="tel:120">医疗急救 120</a><a class="call" href="tel:4000045800">雪场救援联络 400-004-5800</a><small>雪场号码来自2025-03-11政务号，未拨测。<br>紧急情况请直接拨号并联系现场人员。</small>'
+ $('#loading').innerHTML='<h2>三维地图暂未加载</h2><p>请检查网络及浏览器 WebGL 2 支持。</p><button class="primary wide" id="reloadMap">重新加载地图</button><button class="wide" id="failedHelp">急救电话与医疗点</button>'
  $('#reloadMap').onclick=()=>location.reload()
+ $('#failedHelp').onclick=()=>{$('#loading').hidden=true;emergencyPanel()}
 }

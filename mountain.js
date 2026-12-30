@@ -312,11 +312,12 @@ function labels(){
  const group=$('#annotations'),items=[],taken=[],mob=W<700;
  function put(v,id,text,cls,w,fn,force=false){
   let [x,y,a]=project(v);y-=cls=='run'?0:13;
-  if(mob&&!wide&&cls=="peak"&&x<W+10&&x>0){x=clamp(x,76,W-76);w=135}if(a>1||a<0||x<w/2||x>W-w/2||y<(mob?160:92)||y>H-(mob?181:50)||(!force&&!visible(v)))return;
-  if(!wide&&(x<310&&y>H-225||y>H-196&&x>W*.23&&x<W*.78)||x>W-90&&y>H-340)return;
-  if(wide&&(y>H-113||!mob&&document.body.classList.contains('open')&&x<391+w/2))return;
-  for(const ui of document.querySelectorAll('#hazardKey:not([hidden]),#overviewInset,#drawer:not([hidden]),#forecastState')){
-   const b=ui.getBoundingClientRect();if(b.width&&b.height&&x+w/2>b.left-6&&x-w/2<b.right+6&&y+12>b.top-6&&y-31<b.bottom+6)return
+  if(document.body.classList.contains('map-focus'))return
+  if(mob&&!wide&&cls==="peak"&&x<W+10&&x>0){x=clamp(x,76,W-76);w=135}
+  if(a>1||a<0||x<w/2||x>W-w/2||y<82||y>H-(mob?100:85)||(!force&&!visible(v)))return
+  for(const ui of document.querySelectorAll('#brand,#topRight,#weatherQuick,#locationStatus:not([hidden]),#controls,nav,#drawer:not([hidden]),#probe:not([hidden]),#relief:not([hidden])')){
+   const b=ui.getBoundingClientRect(),style=getComputedStyle(ui)
+   if(style.visibility!=='hidden'&&b.width&&b.height&&x+w/2>b.left-6&&x-w/2<b.right+6&&y+12>b.top-6&&y-31<b.bottom+6)return
   }
   if(taken.some(([a,b,c])=>Math.abs(a-x)<(w+c)*.5+9&&Math.abs(y-b)<(cls=='run'?37:48)))return;
   taken.push([x,y,w]);items.push({id,text,x,y,cls,fn})
@@ -367,6 +368,40 @@ export function choose(r){
 export function clear(){traced=null;selected=null;dirty=true}
 export function home(){go(overview());clear()}
 export function redraw(){dirty=true}
+let gps=null
+export function locationCoverage(latitude,longitude){
+ const x=(longitude-87.555)*73700,z=(48.606-latitude)*111200
+ return {x,z,regional:inGrid(x,z),resort:Math.max(Math.abs(x),Math.abs(z))<7600}
+}
+export function setLocation(value){gps=value;dirty=true}
+export function centerLocation(){
+ if(!gps||!view)return false
+ const p=locationCoverage(gps.latitude,gps.longitude)
+ if(wide?!p.regional:!p.resort)return false
+ go({...loc(p.x,p.z,65,view.yaw,Math.min(3200,Math.max(1100,view.d))),y:ground(p.x,p.z).y},450)
+ return true
+}
+function drawLocation(){
+ if(!gps||!cam)return
+ const p=locationCoverage(gps.latitude,gps.longitude)
+ if(wide?!p.regional:!p.resort)return
+ const center=ground(p.x,p.z,12),[x,y,d]=project(center)
+ if(d< -1||d>1||!visible(center))return
+ const stale=gps.uncertain||gps.accuracy>100||Date.now()-gps.timestamp>60000,color=stale?'#805e24':'#0768f9'
+ flow.save();flow.strokeStyle=color;flow.fillStyle=stale?'#dba13a28':'#2379ff24';flow.lineWidth=1.5
+ if(stale)flow.setLineDash([5,4])
+ // A ground-projected circle uses the browser's horizontal accuracy estimate.
+ flow.beginPath()
+ const radius=Math.min(gps.accuracy,5000)
+ for(let j=0;j<=64;j++){
+  const a=j*Math.PI/32,q=ground(p.x+Math.cos(a)*radius,p.z+Math.sin(a)*radius,8),[u,v,z]=project(q)
+  if(!Number.isFinite(u)||!Number.isFinite(v)||z< -1||z>1){flow.restore();return}
+  if(j)flow.lineTo(u,v);else flow.moveTo(u,v)
+ }
+ flow.closePath();flow.fill();flow.stroke();flow.setLineDash([])
+ flow.beginPath();flow.arc(x,y,9,0,Math.PI*2);flow.fillStyle=color;flow.strokeStyle='white';flow.lineWidth=3;flow.shadowColor='#103b7f80';flow.shadowBlur=8;flow.fill();flow.stroke()
+ flow.restore()
+}
 export function weather(f){forecast=f;dirty=true}
 // Estimate slope deflection in a coarse screen grid. This visual layer
 // uses the selected model wind, not a local weather station or a CFD solver.
@@ -532,7 +567,7 @@ function tick(now){
  }
  if(fly)flyAlong(dt);
  if(dirty){render();dirty=false}
- frame=now;drawWind(dt)
+ frame=now;drawWind(dt);drawLocation()
 }
 export async function init(ico,onChoose){
  icon=ico;showRun=onChoose;
