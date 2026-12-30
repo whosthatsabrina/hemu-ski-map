@@ -393,12 +393,13 @@ function drawLocation(){
  // A ground-projected circle uses the browser's horizontal accuracy estimate.
  flow.beginPath()
  const radius=Math.min(gps.accuracy,5000)
+ let ringVisible=true
  for(let j=0;j<=64;j++){
   const a=j*Math.PI/32,q=ground(p.x+Math.cos(a)*radius,p.z+Math.sin(a)*radius,8),[u,v,z]=project(q)
-  if(!Number.isFinite(u)||!Number.isFinite(v)||z< -1||z>1){flow.restore();return}
+  if(!Number.isFinite(u)||!Number.isFinite(v)||z< -1||z>1){ringVisible=false;break}
   if(j)flow.lineTo(u,v);else flow.moveTo(u,v)
  }
- flow.closePath();flow.fill();flow.stroke();flow.setLineDash([])
+ if(ringVisible){flow.closePath();flow.fill();flow.stroke()}flow.setLineDash([])
  flow.beginPath();flow.arc(x,y,9,0,Math.PI*2);flow.fillStyle=color;flow.strokeStyle='white';flow.lineWidth=3;flow.shadowColor='#103b7f80';flow.shadowBlur=8;flow.fill();flow.stroke()
  flow.restore()
 }
