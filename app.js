@@ -322,13 +322,15 @@ function hazardPanel(){
  <a class="sourceLink row" target="_blank" rel="noopener" href="https://www.slf.ch/en/avalanches/avalanche-science-and-prevention/avalanche-types/">SLF · Avalanche types ↗</a><p>查阅日期2026-12-30。出发前向雪场及具备资质的当地向导确认，并接受雪崩教育。本站不提供实时雪崩预报。</p>`)
  $('#toggleHazard').onclick=()=>{M.setAvalanche();hazardButton();hazardPanel()}
 }
+let hazardKeyDismissed=false
 function hazardButton(){
  $('#hazard').setAttribute('aria-pressed',M.avalanche)
  $('#hazard').classList.toggle('active',M.avalanche)
- $('#hazardKey').hidden=!M.avalanche
+ $('#hazardKey').hidden=!M.avalanche||hazardKeyDismissed
  M.redraw()
 }
-$('#hazard').onclick=()=>{M.setAvalanche();hazardButton()}
+$('#closeHazardKey').onclick=()=>{hazardKeyDismissed=true;hazardButton();$('#hazard').focus({preventScroll:true})}
+$('#hazard').onclick=()=>{M.setAvalanche();if(M.avalanche)hazardKeyDismissed=false;hazardButton()}
 function poiRows(list){
  return list.map(p=>'<button class="row" data-poi="'+p.id+'">'+(p.kind==='medical'?'<b class="healthMark">＋</b>':icon('house'))+'<span>'+p.name+'<small>约位 · 点击查看来源与限制</small></span>'+icon('right',15)+'</button>').join('')
 }

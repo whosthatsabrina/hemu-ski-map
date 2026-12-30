@@ -183,3 +183,8 @@ body.flying :is(#contextBar,#overviewInset,#forecastState,#mobileLayers){display
 .terrainCounts i{width:8px;height:8px;border-radius:2px}
 .overviewSvg #overviewTarget{pointer-events:none}
 #drawer .head>div>div{min-width:0;white-space:normal}
+.hazardKeyHead{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#hazardKey #closeHazardKey{justify-self:auto;flex-shrink:0;width:26px;height:26px;min-height:26px;margin:-4px -4px -4px 0;padding:3px;border-radius:50%;color:#6b6056}
+#hazardKey #closeHazardKey i{width:18px;height:18px;background:none}
+#hazardKey #closeHazardKey svg{width:16px;height:16px}
+#hazardKey #closeHazardKey:hover{background:#f5e7d8;color:#873d13}
