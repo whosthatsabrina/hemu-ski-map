@@ -1,8 +1,22 @@
-﻿# 禾木 · 吉克普林 Three.js 交互地图
+# 禾木 · 吉克普林 Three.js 交互地图
 
-公开网站位于 https://whosthatsabrina.github.io/hemu-ski-map/ 。区域视图可使用 #tour。
+公开网站位于 https://whosthatsabrina.github.io/hemu-ski-map/ 。区域视图可使用 #tour。可通过 #run=1127891878、#poi=new 或 #peak=P01 分享对应对象。
 
 原生 JavaScript、Three.js r170、自定义地形 shader，无前端框架。支持手机与桌面浏览器。双击 Hemu-3D.html 可打开内置资源的独立版本，需要 WebGL 2。独立版联网时仍会请求天气更新。
+
+## 本轮质量迭代
+
+针对外部评审提出的50分反馈，完成可重复验证的改进。尚未取得外部复评结果，不自行标注100分。
+
+- 调整桌面与手机布局，恢复手机图层入口，地图标记避让图例和详情面板。
+- 新增可点击的村落与雪场位置概览，地图详情提供线路、山峰与地点分享链接。
+- 新增资料核验页，列出名称比对覆盖、来源差异及待核实项。
+- 急救坐标支持复制，急救联络卡可保存为本地TXT。三维资源失败时仍显示急救拨号入口。
+- 沿线地形坡度采样和分布只表达地形，不提供安全评分。GPX保留名称、作者、HTTPS来源及分段，限制异常坐标、点数、跨度和文件体积，导入内容进行HTML转义。
+- 天气数据校验时间轴和数值范围，缺失值显示“—”，天数根据实际返回数据生成。可单独重试，天气或社区数据失败不会使地图加载失败。
+- 防护损坏或受限的localStorage，处理区域加载与急救面板切换竞争，处理WebGL上下文中断。
+- 尊重系统减少动态效果设置，隐藏页面暂停绘制，限制风线数量和帧率，重新计算森林实例边界。
+- 两张雪场地形纹理由约14.7MB降至约7.0MB，约减少52%。独立HTML约22MB，保留原始高程精度。JPEG压缩会损失少量纹理细节，未修改高程数据。
 
 ## 已实现
 
@@ -41,9 +55,10 @@ python -m http.server 8173 --bind 127.0.0.1
 node tools/smoke.cjs
 node tools/regional.cjs
 node tools/features.cjs
+node tools/robustness.cjs
 ```
 
-测试依赖Playwright和Edge。features测试覆盖雪崩图层、来源差异、编号搜索、急救电话、医疗点、新村、隐私与手机布局。
+测试依赖Playwright和Edge。robustness测试包含13组检查，覆盖损坏及禁用存储、天气缺项与短时间轴、可选资源失败、区域加载竞争、GPX分段和文本注入、急救卡及坐标复制、五种屏幕宽度与线路深链接。features测试覆盖雪崩图层、来源差异、编号搜索、急救电话、医疗点、新村、隐私与手机布局。
 
 `python tools/package.py` 重建独立文件。  
 `python tools/public_site.py` 按允许列表重建public目录，保留其中的Git仓库。  

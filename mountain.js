@@ -1,4 +1,8 @@
 import * as T from './assets/three.module.min.js';
+import {escapeHTML as safe} from './data.js';
+const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
+export let reducedMotion=motionPreference.matches;
+motionPreference.addEventListener('change',e=>{reducedMotion=e.matches;dirty=true});
 const $=s=>document.querySelector(s),clamp=(a,l,h)=>Math.max(l,Math.min(a,h)), rad=Math.PI/180;
 export const grades={easy:['初级','#04b870'],intermediate:['中级','#0873fb'],advanced:['高级','#f33b44'],expert:['专家','#242637'],lift:['索道','#122e4a'],freeride:['野雪','#a44bd2']};
 export const dot=g=>'<i class="dot '+g+'" style="--dot:'+grades[g][1]+'"></i>';
@@ -60,12 +64,13 @@ function regionMesh(tex){
    gl_FragColor=vec4(c,1.);
   }`,side:T.DoubleSide
  })
- regional=new T.Mesh(geo,mat);regional.position.set(VX,0,VZ);scene.add(regional)
+ regional=new T.Mesh(geo,mat);regional.position.set(VX,0,VZ);regional.visible=wide;scene.add(regional)
 }
 export async function loadValley(){
  if(!regionalLoading)regionalLoading=(async()=>{
   let name='valley',n='valley.bin'
-  const [r,t]=await Promise.all([fetch('./assets/'+n),new T.TextureLoader().loadAsync('./assets/'+name+'.jpg')])
+  const [r,t]=await Promise.all([fetch('./assets/'+n,{signal:AbortSignal.timeout(30000)}),Promise.race([new T.TextureLoader().loadAsync('./assets/'+name+'.jpg'),new Promise((_,reject)=>setTimeout(()=>reject(Error('texture timeout')),30000))])])
+  if(!r.ok)throw Error('DEM request')
   grid=new Uint16Array(await r.arrayBuffer())
   if(grid.length!==1601*1601)throw Error('DEM')
   regionMesh(t)
@@ -110,12 +115,20 @@ export function importTrack(xml){
  if(doc.querySelector('parsererror'))throw Error('GPX 文件格式错误')
  let sections=Array.from(doc.querySelectorAll('trkseg,rte'))
  if(!sections.length||sections.length>100)throw Error('请选择包含轨迹或路线的 GPX 文件，最多 100 段')
+ const metadata=doc.querySelector('metadata')
+ const rawName=doc.querySelector('trk > name,rte > name')?.textContent?.trim()||'我的轨迹'
+ const trackName=rawName.replace(/[\x00-\x1f]/g,'').slice(0,100)||'我的轨迹'
+ const author=metadata?.querySelector('author > name')?.textContent?.trim().slice(0,100)||''
+ let source=''
+ try{const u=new URL(metadata?.querySelector('link')?.getAttribute('href'));if(u.protocol==='https:'&&!u.username&&!u.password)source=u.href}catch{}
  let count=0,subdivisions=0,parts=[]
  for(let section of sections){
   let pts=[]
   for(let p of section.querySelectorAll('trkpt,rtept')){
    if(++count>50000)throw Error('请先精简轨迹至 5 万点以内')
-   let x=(Number(p.getAttribute('lon'))-87.555)*73700,z=(48.606-Number(p.getAttribute('lat')))*111200
+   const lon=Number(p.getAttribute('lon')),lat=Number(p.getAttribute('lat'))
+   if(!p.hasAttribute('lat')||!p.hasAttribute('lon')||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw Error('轨迹含无效经纬度，未导入')
+   let x=(lon-87.555)*73700,z=(48.606-lat)*111200
    if(!inGrid(x,z))throw Error('轨迹超出禾木 48 km 地形范围，未导入')
    let last=pts.at(-1),d=last?Math.hypot(last[0]-x,last[1]-z):0
    if(last&&d<1)continue
@@ -124,7 +137,7 @@ export function importTrack(xml){
    if(subdivisions>80000)throw Error('轨迹过长，请分段导入')
    pts.push([x,z])
   }
-  if(pts.length>1)parts.push(prepare({name:'我的轨迹 '+(parts.length+1),id:'local'+parts.length,local:true,grade:'gpx',pts},0))
+  if(pts.length>1)parts.push(prepare({name:trackName+(sections.length>1?' · 段 '+(parts.length+1):''),author,source,id:'local'+parts.length,local:true,grade:'gpx',pts},0))
  }
  if(!parts.length)throw Error('没有找到有效轨迹点')
  gpx=parts;dirty=true
@@ -138,7 +151,7 @@ function regionalPins(put){
   put(ground(p.x,p.z),'hill'+p.code,icon('mount',15)+title+'<small>'+p.ele+' m</small>',p===peak?'peak focus':p.name?'peak':'summit',p.name?148:119,()=>window.dispatchEvent(new CustomEvent('peak',{detail:p})),p===peak)
  }
  for(let r of mountainLines().filter(r=>isTour(r)||r.local||r.name.includes('谷底线')||view.d<6600)){
-  if(r.screen?.length)put(r.mid,r.id,dot(r.grade)+r.name,'run',110,()=>choose(r))
+  if(r.screen?.length)put(r.mid,r.id,dot(r.grade)+safe(r.name),'run',110,()=>choose(r))
  }
 }
 
@@ -146,7 +159,7 @@ const map=$('#map'), track=$('#lines').getContext('2d'), flow=$('#motion').getCo
 let windGrid,cols,rows;let traced=null;export function sample(p){traced=p}
 let W,H,dpr,dirty=true,renderer,cam,scene,near,far,woods,houses,view,target,tween,frame=0,lastTime=0,fly=null,moveStart,pan,hover,winds=[],flakes=[],shadow,sky;
 let forecast={speed:3,dir:45,snow:0,cloud:10,hour:14};
-let resolveSurface;const surfaceLoaded=new Promise(resolve=>resolveSurface=resolve);
+const terrainReady=[];
 const R=8900,N=641,scale=1.27;
 const vec=(x,y,z)=>new T.Vector3(x,y,z);
 export function alt(x,z){
@@ -166,7 +179,9 @@ function buildTerrain(data,size,r,name){
   if(name=='far'&&Math.max(Math.abs(x),Math.abs(z))<R+400)y=ground(x,z).y-20;
   attr.setY(i,y)
  }
- const texture=new T.TextureLoader().load('./assets/'+name+'.jpg',()=>{dirty=true;if(name==='near')resolveSurface()});
+ let resolveTexture,rejectTexture
+ terrainReady.push(new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('texture timeout')),30000);resolveTexture=()=>{clearTimeout(timer);resolve()};rejectTexture=e=>{clearTimeout(timer);reject(e)}}))
+ const texture=new T.TextureLoader().load('./assets/'+name+'.jpg',()=>{dirty=true;resolveTexture()},undefined,rejectTexture)
  texture.anisotropy=4;
  const angles=new Uint8Array(data.length),step=2*r/(size-1);
  for(let j=1;j<size-1;j++)for(let i=1;i<size-1;i++){let k=j*size+i;angles[k]=Math.round(Math.atan(Math.hypot(data[k+1]-data[k-1],data[k+size]-data[k-size])/(2*step))/rad*2)}
@@ -193,16 +208,16 @@ function forest(img){
  const ctx=c.getContext('2d');ctx.drawImage(img,0,0);const pixels=ctx.getImageData(0,0,c.width,c.height).data;
  let seed=268,random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
  const geom=new T.ConeGeometry(1,1,4),mat=new T.MeshBasicMaterial();
- woods=new T.InstancedMesh(geom,mat,84000);
+ const maxTrees=W<700?18000:40000;woods=new T.InstancedMesh(geom,mat,maxTrees);
  let n=0,m=new T.Matrix4(),color=new T.Color();
- for(let i=0;i<300000&&n<84000;i++){
+ for(let i=0;i<300000&&n<maxTrees;i++){
   let x=(random()-.5)*11900,z=(random()-.5)*10800,u=Math.floor((x/R+1)*768),v=Math.floor((z/R+1)*768);
   if(pixels[4*(v*1536+u)]<155||alt(x,z)>2450)continue;
   let s=random()*14+10,p=ground(x,z,s*.38),b=.28+random()*.43;
   m.makeScale(s*.235,s,s*.235).setPosition(p);woods.setMatrixAt(n,m);
-  woods.setColorAt(n++,color.setRGB(.16*b,.31*b,.44*b));
+  woods.setColorAt(n++,color.setRGB(.29+b*.25,.39+b*.25,.45+b*.27));
  }
- woods.count=n;scene.add(woods)
+ woods.count=n;woods.instanceMatrix.needsUpdate=true;woods.computeBoundingSphere();scene.add(woods)
 }
 function buildings(data){
  const mesh=new T.BoxGeometry(),mat=new T.MeshBasicMaterial({color:0xa18c7c});
@@ -300,6 +315,9 @@ function labels(){
   if(mob&&!wide&&cls=="peak"&&x<W+10&&x>0){x=clamp(x,76,W-76);w=135}if(a>1||a<0||x<w/2||x>W-w/2||y<(mob?160:92)||y>H-(mob?181:50)||(!force&&!visible(v)))return;
   if(!wide&&(x<310&&y>H-225||y>H-196&&x>W*.23&&x<W*.78)||x>W-90&&y>H-340)return;
   if(wide&&(y>H-113||!mob&&document.body.classList.contains('open')&&x<391+w/2))return;
+  for(const ui of document.querySelectorAll('#hazardKey:not([hidden]),#overviewInset,#drawer:not([hidden]),#forecastState')){
+   const b=ui.getBoundingClientRect();if(b.width&&b.height&&x+w/2>b.left-6&&x-w/2<b.right+6&&y+12>b.top-6&&y-31<b.bottom+6)return
+  }
   if(taken.some(([a,b,c])=>Math.abs(a-x)<(w+c)*.5+9&&Math.abs(y-b)<(cls=='run'?37:48)))return;
   taken.push([x,y,w]);items.push({id,text,x,y,cls,fn})
  }
@@ -319,7 +337,7 @@ function labels(){
    let count=0;
    for(let name of ['可可托海道','禾木道','白哈巴道','友谊峰道','吉克普林道','泰加林道','青格里道','云霄峰道','神仙湾道','彩虹谷山脊线',...runs.map(r=>r.name)]){
     let r=runs.find(r=>r.name===name&&active.has(r.grade));if(!r||r.lift||items.some(a=>a.id==r.id)||r.len<view.d*.08)continue;
-    let n=items.length;put(r.mid,r.id,dot(r.grade)+r.name,'run',r.name.length*12+23,()=>choose(r));
+    let n=items.length;put(r.mid,r.id,dot(r.grade)+safe(r.name),'run',r.name.length*12+23,()=>choose(r));
     if(items.length>n&&++count>=(view.d>5400?5:11))break
    }
   }
@@ -332,7 +350,7 @@ function labels(){
  }
 }
 let icon,showRun;
-export function go(to,ms=700){tween={from:{...view},to,start:performance.now(),ms};dirty=true}
+export function go(to,ms=700){if(reducedMotion){view={...to};tween=null;dirty=true;return}tween={from:{...view},to,start:performance.now(),ms};dirty=true}
 export function focusPlace(j){let [name,x,z]=places[j];go(loc(x,z,32,view.yaw,2500));window.dispatchEvent(new CustomEvent('place',{detail:name}))}
 export function choose(r){
  selected=r;peak=null;if(!wide)active.add(r.grade);showRun(r);
@@ -379,10 +397,10 @@ function deflect(x,y){
 function drawWind(dt){
  flow.clearRect(0,0,W,H);
  const {speed,dir,snow}=forecast;
- if(!wide&&layers.wind&&speed>.02){
+ if(!wide&&layers.wind&&speed>.02&&!reducedMotion){
   let angle=(dir+view.yaw)*rad,dx=-Math.sin(angle),dy=Math.cos(angle)*Math.sin(view.tilt*rad);
   let mag=Math.hypot(dx,dy);dx/=mag;dy/=mag;
-  let n=Math.floor(W*H/2750);
+  let n=Math.min(230,Math.floor(W*H/6500));
   while(winds.length<n)winds.push([Math.random()*W,Math.random()*H,Math.random(),Math.random()]);
   flow.lineCap='round';
   for(let p of winds.slice(0,n)){
@@ -390,7 +408,7 @@ function drawWind(dt){
    let a=dx*Math.cos(phi)-dy*Math.sin(phi),b=dy*Math.cos(phi)+dx*Math.sin(phi),l=(.68+k*.9)*(32+speed*6);
    p[0]+=a*l*dt*1.38;p[1]+=b*l*dt*1.38;p[2]+=dt*(.21+k*.27);
    if(t>1||x<-80||y<-80||x>W+80||y>H+80){p[0]=Math.random()*(W+60)-30;p[1]=Math.random()*(H+60)-30;p[2]=0;continue}
-   let opacity=Math.sin(t*Math.PI)*(.75+k*.25);
+   let opacity=Math.sin(t*Math.PI)*(.42+k*.16);
    flow.lineWidth=.9+k*.96;
    for(let j=0;j<4;j++){
     flow.strokeStyle='rgba(255,255,255,'+opacity*(1-j*.25)+')';
@@ -400,7 +418,7 @@ function drawWind(dt){
   }
  }
  // Animated cabins mark the uphill direction. They do not indicate operating status.
- if(!wide&&active.has('lift')&&view.d<5600){
+ if(!wide&&!reducedMotion&&active.has('lift')&&view.d<5600){
   flow.save()
   for(let r of runs){
    if(!['gondola','chair_lift'].includes(r.lift)||selected&&selected!==r)continue
@@ -421,7 +439,7 @@ function drawWind(dt){
   let [x,y]=project(traced||pathPoint(fly.r,fly.t))
   flow.save();flow.beginPath();flow.arc(x,y,7,0,2*Math.PI);flow.lineWidth=3;flow.strokeStyle='white';flow.fillStyle='#1168ff';flow.shadowColor='#174eea';flow.shadowBlur=10;flow.fill();flow.stroke();flow.restore()
  }
- if(!wide&&layers.snow&&snow>0){
+ if(!wide&&layers.snow&&snow>0&&!reducedMotion){
   while(flakes.length<650)flakes.push([Math.random()*W,Math.random()*H,Math.random()+.3]);
   flow.fillStyle='#fffe';for(let p of flakes.slice(0,Math.min(650,150+snow*160))){
    p[1]=(p[1]+dt*60*p[2])%H;p[0]=(p[0]+W-dt*Math.sin((dir+view.yaw)*rad)*speed*8)%W;
@@ -432,7 +450,7 @@ function drawWind(dt){
 function pick(x,y){
  let best=null,m=10;
  for(let r of mountainLines()){
-  let last;for(let q of r.screen){
+  let last;for(let q of r.screen||[]){
    if(q&&last){let [u,v]=last,a=q[0]-u,b=q[1]-v,t=clamp(((x-u)*a+(y-v)*b)/(a*a+b*b||1),0,1),d=Math.hypot(x-u-t*a,y-v-t*b);if(d<m){best=r;m=d}}
    last=q
   }
@@ -456,7 +474,7 @@ function controls(){
    if(e.pointerType!='mouse'||fly)return;
    let hit=pick(x,y);if(hover!==hit){hover=hit;drawRoutes()}
    map.style.cursor=hover?'pointer':'grab';tooltip.hidden=!hit;
-   if(hit){tooltip.innerHTML=dot(hit.grade)+' '+hit.name+' · '+(hit.len/1000).toFixed(2)+' km';tooltip.style.left=Math.min(x+15,W-210)+'px';tooltip.style.top=y+14+'px'}
+   if(hit){tooltip.innerHTML=dot(hit.grade)+' '+safe(hit.name)+' · '+(hit.len/1000).toFixed(2)+' km';tooltip.style.left=Math.min(x+15,W-210)+'px';tooltip.style.top=y+14+'px'}
    return
   }
   let [a,b]=points.get(e.pointerId);points.set(e.pointerId,[x,y]);
@@ -477,7 +495,7 @@ function controls(){
   if(!points.delete(e.pointerId))return;
   if(!moved&&e.button===0){let hit=pick(e.clientX,e.clientY);if(hit)choose(hit);else if(wide||avalanche)inspect(e.clientX,e.clientY);else window.dispatchEvent(new Event('dismiss'))}
  };
- map.onkeydown=e=>{if(e.key=='+'||e.key=='=')zoom(.8);if(e.key=='-')zoom(1.25);if(e.key.startsWith('Arrow')){view.yaw+=e.key=='ArrowLeft'?-8:e.key=='ArrowRight'?8:0;view.tilt=clamp(view.tilt+(e.key=='ArrowUp'?4:e.key=='ArrowDown'?-4:0),9,84);dirty=true}}
+ map.onkeydown=e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','=','-'].includes(e.key))e.preventDefault();if(e.key=='+'||e.key=='=')zoom(.8);if(e.key=='-')zoom(1.25);if(e.key.startsWith('Arrow')){view.yaw+=e.key=='ArrowLeft'?-8:e.key=='ArrowRight'?8:0;view.tilt=clamp(view.tilt+(e.key=='ArrowUp'?4:e.key=='ArrowDown'?-4:0),9,84);dirty=true}}
 }
 function pathPoint(r,t){
  let s=clamp(t,0,1)*r.len,j=Math.max(1,r.dist.findIndex(d=>d>=s));
@@ -487,7 +505,7 @@ export function startFlight(){
  if(!selected)return;
  let r=selected;fly={r,t:0,play:true,prev:{...view},duration:clamp(r.len/120,12,45)};
  tween=null;document.body.classList.add('flying');let f=$('#flight');f.hidden=false;
- f.innerHTML='<button class="sq">'+icon('pause')+'</button><b>'+r.name+'</b><input type="range" min="0" max="1000" value="0" aria-label="飞行进度"><small></small><button class="sq">'+icon('close')+'</button>';
+ f.innerHTML='<button class="sq">'+icon('pause')+'</button><b>'+safe(r.name)+'</b><input type="range" min="0" max="1000" value="0" aria-label="飞行进度"><small></small><button class="sq">'+icon('close')+'</button>';
  f.firstChild.onclick=()=>{fly.play=!fly.play;f.firstChild.innerHTML=icon(fly.play?'pause':'play')};
  f.lastChild.onclick=endFlight;f.querySelector('input').oninput=e=>fly.t=e.target.value/1000;
 }
@@ -505,6 +523,8 @@ function flyAlong(dt){
 }
 function tick(now){
  requestAnimationFrame(tick);
+ if(document.hidden){lastTime=now;return}
+ if(now-lastTime<1000/32)return;
  let dt=Math.min(.125,(now-lastTime)/1000);lastTime=now;
  if(tween){
   let t=clamp((now-tween.start)/tween.ms,0,1);for(let k in view)view[k]=tween.from[k]+(tween.to[k]-tween.from[k])*t*t*(3-2*t);
@@ -517,14 +537,17 @@ function tick(now){
 export async function init(ico,onChoose){
  icon=ico;showRun=onChoose;
  renderer=new T.WebGLRenderer({canvas:$('#terrain'),antialias:true,alpha:true,powerPreference:'high-performance'});
+ $('#terrain').addEventListener('webglcontextlost',e=>{e.preventDefault();window.dispatchEvent(new Event('renderlost'))})
+ $('#terrain').addEventListener('webglcontextrestored',()=>{dirty=true;window.dispatchEvent(new Event('renderrestored'))})
  scene=new T.Scene();cam=new T.PerspectiveCamera(47,1,5,75000);
  shadow={value:0};sky={value:new T.Vector3()};
- const fetchData=async n=>{let res=await fetch('./assets/'+n);return n.endsWith('bin')?new Uint16Array(await res.arrayBuffer()):res.json()};
+ const fetchData=async n=>{let res=await fetch('./assets/'+n,{signal:AbortSignal.timeout(30000)});if(!res.ok)throw Error('asset '+n);return n.endsWith('bin')?new Uint16Array(await res.arrayBuffer()):res.json()};
  let data,blocks;[near,far,data,blocks]=await Promise.all(['near.bin','far.bin','routes.json','buildings.json'].map(fetchData));
+ if(near.length!==N*N||far.length!==513*513)throw Error('DEM size');
  runs=data.map(r=>isTour(r)?{...r,grade:'tour'}:r).map(prepare)
  pois=(await fetchData('pois.json')).map(p=>({...p,x:(p.lon-87.555)*73700,z:(48.606-p.lat)*111200}))
  peaks=(await fetchData('peaks.json')).map((p,i)=>({...p,code:'P'+String(i+1).padStart(2,'0'),x:VX+p.east,z:VZ+p.south,distance:Math.hypot(p.east,p.south),bearing:Math.round((Math.atan2(p.east,-p.south)/rad+360)%360)%360}))
  resize();buildTerrain(far,513,34000,'far');buildTerrain(near,N,R,'near');buildings(blocks);
  let img=new Image();img.onload=()=>{forest(img);dirty=true};img.src='./assets/trees.png';
- controls();addEventListener('resize',resize);await Promise.race([surfaceLoaded,new Promise(resolve=>setTimeout(resolve,8000))]);render();requestAnimationFrame(tick);
+ controls();addEventListener('resize',resize);await Promise.all(terrainReady);render();requestAnimationFrame(tick);
 }
